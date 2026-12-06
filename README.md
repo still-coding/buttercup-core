@@ -18,9 +18,13 @@ A NodeJS secrets vault.
 
 ---
 
-⚠️ **Project Closure** ⚠️
+**Maintained fork** (`@still-coding/buttercup`)
 
-The Buttercup project has come to an end, and these repositories are in transition to becoming public archives. No public-facing resources will be removed, wherever possible. Please do not create issues or PRs - they will unfortunately be ignored. Discussion can be found [here](https://github.com/buttercup/buttercup-desktop/discussions/1395), and explanation [here](https://gist.github.com/perry-mitchell/43ebfcec4d874b77a704be1d4f2262e6).
+The original Buttercup project has ended (see the [closure note](https://gist.github.com/perry-mitchell/43ebfcec4d874b77a704be1d4f2262e6)). This fork keeps the core library maintained for personal use, and adds **vault format C**: an [iocane/3](https://github.com/still-coding/iocane/blob/master/spec/FORMAT-v3.md) container with Argon2id, key slots (including hybrid X25519 + ML-KEM-768 recipients) and XChaCha20-Poly1305. Formats A and B stay fully supported.
+
+```shell
+npm install buttercup@npm:@still-coding/buttercup
+```
 
 ---
 

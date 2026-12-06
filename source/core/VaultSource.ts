@@ -17,7 +17,9 @@ import { AttachmentManager } from "../attachments/AttachmentManager.js";
 import { TextDatasource } from "../datasources/TextDatasource.js";
 import { VaultManager } from "./VaultManager.js";
 import { convertFormatAVault } from "../io/formatB/conversion.js";
-import { VaultFormatB } from "../index.common.js";
+import { VaultFormatB } from "../io/VaultFormatB.js";
+import { VaultFormatC } from "../io/VaultFormatC.js";
+import { clearFormatCSession, transferFormatCSession } from "../io/formatC/sessions.js";
 import { getFormatForID } from "../io/formatRouter.js";
 import { VaultFormatID, VaultLiveSnapshot, VaultSourceID, VaultSourceStatus } from "../types.js";
 
@@ -298,6 +300,8 @@ export class VaultSource extends EventEmitter {
             oldPassword
         );
         setMasterPassword(newCredentials.id, newPassword);
+        // Format C: keep the opened session; the next save rekeys (new data key)
+        transferFormatCSession((<Credentials>this._credentials).id, newCredentials.id);
         await this._updateVaultCredentials(newCredentials);
         // Re-lock if it was locked earlier
         if (wasLocked) {
@@ -343,15 +347,33 @@ export class VaultSource extends EventEmitter {
                 `Failed converting source: Source not unlocked (${this.status}): ${this.id}`
             );
         }
-        if (this.vault.format.getFormat().getFormatID() !== VaultFormatID.A) {
-            throw new Layerr(`Failed converting source: Source not in expected format: ${this.id}`);
+        const currentFormatID = this.vault.format.getFormat().getFormatID();
+        if (targetFormat === VaultFormatID.B) {
+            if (currentFormatID !== VaultFormatID.A) {
+                throw new Layerr(
+                    `Failed converting source: Source not in expected format: ${this.id}`
+                );
+            }
+            const formatBSource = convertFormatAVault(this.vault.format.source);
+            this._vault = new Vault(new VaultFormatB(formatBSource));
+            return;
         }
-        if (targetFormat !== VaultFormatID.B) {
-            throw new Layerr(`Failed converting source: Target format not valid: ${this.id}`);
+        if (targetFormat === VaultFormatID.C) {
+            // One way: A -> C (via B's data model) or B -> C. Written as iocane/3
+            // on the next save, under the current master password.
+            if (currentFormatID === VaultFormatID.C) {
+                throw new Layerr(
+                    `Failed converting source: Source already in format C: ${this.id}`
+                );
+            }
+            const formatBSource =
+                currentFormatID === VaultFormatID.A
+                    ? convertFormatAVault(this.vault.format.source)
+                    : JSON.parse(JSON.stringify(this.vault.format.source));
+            this._vault = new Vault(new VaultFormatC(formatBSource));
+            return;
         }
-        const formatBSource = convertFormatAVault(this.vault.format.source);
-        const format = new VaultFormatB(formatBSource);
-        this._vault = new Vault(format);
+        throw new Layerr(`Failed converting source: Target format not valid: ${this.id}`);
     }
 
     /**
@@ -483,6 +505,7 @@ export class VaultSource extends EventEmitter {
             const currentAttachmentMgr = this._attachmentManager;
             try {
                 const credentialsStr = await (<Credentials>this._credentials).toSecureString();
+                clearFormatCSession((<Credentials>currentCredentials).id);
                 this._credentials = credentialsStr;
                 this._datasource = null;
                 this._vault = null;

@@ -1,4 +1,4 @@
-import { createAdapter } from "iocane/web";
+import { createAdapter, v3 } from "iocane/web";
 import { CRYPTO_PBKDF2_ROUNDS, CRYPTO_RANDOM_STRING_CHARS } from "../core/constants.js";
 
 const UINT16_MAX = 65535;
@@ -24,7 +24,8 @@ export function getCryptoResources() {
         "crypto/v1/decryptText": decryptData,
         "crypto/v1/encryptText": encryptData,
         "crypto/v1/randomString": randomString,
-        "crypto/v1/setDerivationRounds": setDerivationRounds
+        "crypto/v1/setDerivationRounds": setDerivationRounds,
+        "crypto/v3/api": v3
     };
 }
 

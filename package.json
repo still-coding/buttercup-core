@@ -1,7 +1,7 @@
 {
-  "name": "buttercup",
-  "version": "7.7.1",
-  "description": "A NodeJS password vault.",
+  "name": "@still-coding/buttercup",
+  "version": "7.8.0",
+  "description": "A NodeJS password vault (maintained fork with the post-quantum-ready iocane/3 vault format).",
   "type": "module",
   "exports": {
     ".": {
@@ -51,7 +51,7 @@
     "*.md"
   ],
   "engines": {
-    "node": ">=14"
+    "node": ">=20.19"
   },
   "lint-staged": {
     "{source,test}/**/*.{js,ts}": [
@@ -65,7 +65,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/buttercup/buttercup-core"
+    "url": "git+https://github.com/still-coding/buttercup-core"
   },
   "keywords": [
     "password",
@@ -78,9 +78,12 @@
   "author": "Perry Mitchell <perry@perrymitchell.net>",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/buttercup/buttercup-core/issues"
+    "url": "https://github.com/still-coding/buttercup-core/issues"
   },
-  "homepage": "https://github.com/buttercup/buttercup-core#readme",
+  "homepage": "https://github.com/still-coding/buttercup-core#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "dependencies": {
     "@buttercup/channel-queue": "^1.4.0",
     "@buttercup/dropbox-client": "^2.2.0",
@@ -93,7 +96,7 @@
     "fuse.js": "^6.6.2",
     "global": "^4.4.0",
     "hash.js": "^1.1.7",
-    "iocane": "^5.2.0",
+    "iocane": "npm:@still-coding/iocane@^5.4.1",
     "is-promise": "^4.0.0",
     "layerr": "^2.0.1",
     "pako": "^1.0.11",

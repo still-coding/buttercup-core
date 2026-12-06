@@ -1,5 +1,18 @@
 # Core library changelog
 
+## v7.8.0 (still-coding fork, `@still-coding/buttercup`)
+
+ * **New**: vault **format C** (`b~>buttercup/c`): the format-B data model sealed in an
+   iocane/3 container (Argon2id, random data key in key slots, XChaCha20-Poly1305 with
+   key commitment, authenticated save counter). See iocane `spec/FORMAT-v3.md`.
+   * `VaultSource#convert(VaultFormatID.C)` upgrades A or B vaults (one way); persist with `write()`
+   * Saves re-use the opened session (no KDF per save), including re-reading the remote
+   * Master password change rotates the data key (old password cannot open later saves)
+   * `setFormatCHooks()`: Argon2 profile, device KDF ceiling + user confirmation,
+     per-vault rollback records and warnings
+ * Legacy formats A and B unchanged (read and write)
+ * Requires Node >= 20.19 (iocane/3 uses ESM-only `@noble` packages)
+
 ## v7.7.1
 _2024-05-12_
 
