@@ -252,7 +252,9 @@ export interface VaultFacade {
 
 export enum VaultFormatID {
     A = "a",
-    B = "b"
+    B = "b",
+    /** iocane/3 container (Argon2id, XChaCha20-Poly1305, key slots) - format B data model */
+    C = "c"
 }
 
 export type VaultID = string;

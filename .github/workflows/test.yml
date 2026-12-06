@@ -7,35 +7,29 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [14.x, 16.x, 18.x, 20.x]
+        # iocane/3 loads ESM-only @noble packages via require(esm)
+        node-version: [22.x, 24.x]
     steps:
-      - uses: actions/checkout@v2
-      - name: Node.js specs ${{ matrix.node-version }}
-        uses: actions/setup-node@v1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
       - run: npm ci
       - run: npm run test:node
+      - run: npm run test:format
   web-specs:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node-version: [18.x]
     steps:
-      - uses: actions/checkout@v2
-      - name: Node.js web specs ${{ matrix.node-version }}
-        uses: actions/setup-node@v1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
-        env:
-          MOZ_HEADLESS: 1
-          CI: travis
-      - name: Setup Firefox
-        uses: browser-actions/setup-firefox@latest
+          node-version: 22.x
+      - uses: browser-actions/setup-firefox@latest
         with:
           firefox-version: latest
-      - name: Setup Chrome
-        uses: browser-actions/setup-chrome@latest
-      - run: google-chrome-stable --headless --disable-gpu --remote-debugging-port=9222 http://localhost &
+      - uses: browser-actions/setup-chrome@latest
       - run: npm ci
       - run: npm run test:web
+        env:
+          MOZ_HEADLESS: 1
+          CI: "true"
