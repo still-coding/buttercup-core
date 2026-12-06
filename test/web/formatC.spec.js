@@ -3,6 +3,7 @@ import {
     TextDatasource,
     Vault,
     VaultFormatC,
+    allowFormatCCreation,
     setFormatCHooks
 } from "../../source/index.web.js";
 
@@ -21,7 +22,9 @@ describe("Format C (web)", function () {
         const vault = Vault.createWithDefaults(VaultFormatC);
         vault.findGroupsByTitle("General")[0].createEntry("Web").setProperty("password", "s3cret");
         const tds = new TextDatasource(Credentials.fromDatasource({ type: "text" }, "pw"));
-        const content = await tds.save(vault.format.getHistory(), Credentials.fromPassword("pw"));
+        const creds = Credentials.fromPassword("pw");
+        allowFormatCCreation(creds.id);
+        const content = await tds.save(vault.format.getHistory(), creds);
         expect(content.indexOf("b~>buttercup/c")).to.equal(0);
         tds.setContent(content);
         const { Format, history } = await tds.load(Credentials.fromPassword("pw"));

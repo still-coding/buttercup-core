@@ -1,8 +1,14 @@
 import { expect } from "chai";
+import { Layerr } from "layerr";
 import { readFileSync, writeFileSync } from "fs";
 import { fileSync } from "tmp";
 import { v3 } from "iocane";
 import { __setArgon2idImplementationUncheckedForTesting as setUncheckedArgon } from "iocane/dist/v3/kdf.js";
+import { buildH, parseContainer } from "iocane/dist/v3/header.js";
+import * as ioKeys from "iocane/dist/v3/keys.js";
+import { concatBytes } from "iocane/dist/v3/encoding.js";
+import { __exportDEKForTesting } from "iocane/dist/v3/container.js";
+import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import {
     Credentials,
     FileDatasource,
@@ -13,6 +19,7 @@ import {
     VaultFormatID,
     VaultManager,
     VaultSource,
+    allowFormatCCreation,
     detectFormat,
     setDefaultFormat,
     setFormatCHooks
@@ -24,6 +31,23 @@ const TEST_KDF = { m: 19456, t: 2, p: 1 };
 const containerOf = (content) =>
     new Uint8Array(Buffer.from(content.slice(SIGNATURE.length), "base64"));
 const inspect = (content) => v3.inspectContainer(containerOf(content));
+
+// What a holder of an old data key can build: any header, committed correctly
+function forgeContainer(dek, header, plaintext) {
+    const H = buildH(header);
+    const { kEnc, kCommit } = ioKeys.deriveContentKeys(dek, header.fid);
+    const ct = xchacha20poly1305(kEnc, header.nonce, H).encrypt(plaintext);
+    return concatBytes(H, ioKeys.computeCommit(kCommit, H), ct);
+}
+
+function forgedRcpt(dek, fid) {
+    const nonce = ioKeys.randomBytes(24);
+    const { kRcpt } = ioKeys.deriveContentKeys(dek, fid);
+    return {
+        nonce,
+        ct: xchacha20poly1305(kRcpt, nonce, ioKeys.rcptAAD(fid)).encrypt(new Uint8Array(0))
+    };
+}
 
 function createSampleVault(Format = VaultFormatC) {
     const vault = Vault.createWithDefaults(Format);
@@ -67,7 +91,9 @@ describe("Format C (iocane/3)", function () {
         const fds = new FileDatasource(
             Credentials.fromDatasource({ type: "file", path: this.path }, "test")
         );
-        await fds.save(vault.format.getHistory(), Credentials.fromPassword("test"));
+        const creds = Credentials.fromPassword("test");
+        allowFormatCCreation(creds.id);
+        await fds.save(vault.format.getHistory(), creds);
         const content = readFileSync(this.path, "utf8");
         expect(content.startsWith(SIGNATURE)).to.be.true;
         expect(VaultFormatC.isEncrypted(content)).to.be.true;
@@ -87,10 +113,9 @@ describe("Format C (iocane/3)", function () {
 
     it("rejects a wrong password", async function () {
         const tds = new TextDatasource(Credentials.fromDatasource({ type: "text" }, "test"));
-        const content = await tds.save(
-            createSampleVault().format.getHistory(),
-            Credentials.fromPassword("test")
-        );
+        const creds = Credentials.fromPassword("test");
+        allowFormatCCreation(creds.id);
+        const content = await tds.save(createSampleVault().format.getHistory(), creds);
         tds.setContent(content);
         let error = null;
         try {
@@ -203,6 +228,137 @@ describe("Format C (iocane/3)", function () {
             );
         });
 
+        it("refuses a replayed retired key epoch (audit finding 1)", async function () {
+            const records = new Map();
+            setFormatCHooks({
+                kdfProfile: TEST_KDF,
+                getVaultRecord: (fileId) => records.get(fileId) || null,
+                setVaultRecord: (fileId, record) => void records.set(fileId, record)
+            });
+            await this.source.convert(VaultFormatID.C);
+            await this.source.write();
+            const v0 = readFileSync(this.path, "utf8");
+            // A recipient (another device) opens it and keeps the data key
+            const remote = await v3.openContainer(containerOf(v0), {
+                type: "password",
+                password: "test"
+            });
+            const oldDEK = __exportDEKForTesting(remote.session);
+            const oldHeader = parseContainer(containerOf(v0)).header;
+            // A rekey elsewhere (same password) rotates the data key
+            const rekeyed = await v3.rekey(remote.session, { password: { password: "test" } });
+            writeFileSync(
+                this.path,
+                SIGNATURE +
+                    Buffer.from(v3.sealWithSession(rekeyed, remote.plaintext)).toString("base64")
+            );
+            // We see the new epoch: it becomes current, the old one retired
+            await this.source.lock();
+            await this.source.unlock(Credentials.fromPassword("test"));
+            const record = records.get(remote.fileId);
+            expect(record.epoch).to.equal(rekeyed.epochId);
+            expect(record.retiredEpochs).to.include(remote.epochId);
+            await this.source.lock();
+            // The old key holder serves an old-epoch file that looks newer
+            const forged = forgeContainer(
+                oldDEK,
+                {
+                    ...oldHeader,
+                    seq: 100,
+                    rcpt: forgedRcpt(oldDEK, oldHeader.fid),
+                    nonce: ioKeys.randomBytes(24)
+                },
+                remote.plaintext
+            );
+            writeFileSync(this.path, SIGNATURE + Buffer.from(forged).toString("base64"));
+            let error = null;
+            try {
+                await this.source.unlock(Credentials.fromPassword("test"));
+            } catch (err) {
+                error = err;
+            }
+            expect(error, "replayed epoch must be refused").to.be.an("error");
+            expect(Layerr.info(error).code).to.equal("KEY_EPOCH_REPLAYED");
+            expect(this.source.status).to.equal("locked");
+            expect(records.get(remote.fileId).seq).to.be.below(100);
+        });
+
+        it("retires the old epoch after its own rekey is written", async function () {
+            const records = new Map();
+            setFormatCHooks({
+                kdfProfile: TEST_KDF,
+                getVaultRecord: (fileId) => records.get(fileId) || null,
+                setVaultRecord: (fileId, record) => void records.set(fileId, record)
+            });
+            await this.source.convert(VaultFormatID.C);
+            await this.source.write();
+            const before = inspect(readFileSync(this.path, "utf8"));
+            await this.source.lock();
+            await this.source.unlock(Credentials.fromPassword("test"));
+            const oldEpoch = records.get(before.fileId).epoch;
+            expect(oldEpoch).to.be.a("string");
+            await this.source.changeMasterPassword("test", "n3w-password");
+            const record = records.get(before.fileId);
+            expect(record.epoch).to.be.a("string").and.not.equal(oldEpoch);
+            expect(record.retiredEpochs).to.include(oldEpoch);
+            expect(record.seq).to.equal(inspect(readFileSync(this.path, "utf8")).seq);
+        });
+
+        it("refuses to start a new file when saving without an open session (finding 6)", async function () {
+            await this.source.convert(VaultFormatID.C);
+            await this.source.write();
+            const before = readFileSync(this.path, "utf8");
+            // Encoding a format-C vault for credentials with no open session
+            const creds = Credentials.fromPassword("test");
+            let error = null;
+            try {
+                await VaultFormatC.encodeRaw(this.source.vault.format.history, creds);
+            } catch (err) {
+                error = err;
+            }
+            expect(error).to.be.an("error");
+            expect(Layerr.info(error).code).to.equal("FORMAT_C_NO_SESSION");
+            expect(readFileSync(this.path, "utf8")).to.equal(before);
+        });
+
+        it("lets the app check a vault before it unlocks (format pinning, finding 3)", async function () {
+            const seen = [];
+            setFormatCHooks({
+                kdfProfile: TEST_KDF,
+                checkLoadedVault: (info) => {
+                    seen.push(info);
+                    if (info.formatID !== VaultFormatID.C) throw new Error("downgraded");
+                }
+            });
+            await this.source.convert(VaultFormatID.C);
+            await this.source.write();
+            await this.source.lock();
+            await this.source.unlock(Credentials.fromPassword("test"));
+            expect(seen).to.have.lengthOf(1);
+            expect(seen[0]).to.include({ sourceID: this.source.id, formatID: VaultFormatID.C });
+            expect(seen[0].fileId).to.equal(inspect(readFileSync(this.path, "utf8")).fileId);
+            await this.source.lock();
+            // An old client wrote format B over it: refused, file untouched
+            const fds = new FileDatasource(
+                Credentials.fromDatasource({ type: "file", path: this.path }, "test")
+            );
+            await fds.save(
+                createSampleVault(VaultFormatB).format.getHistory(),
+                Credentials.fromPassword("test")
+            );
+            const downgraded = readFileSync(this.path, "utf8");
+            let error = null;
+            try {
+                await this.source.unlock(Credentials.fromPassword("test"));
+            } catch (err) {
+                error = err;
+            }
+            expect(error).to.be.an("error");
+            expect(seen[1]).to.include({ formatID: VaultFormatID.B, fileId: null });
+            expect(this.source.status).to.equal("locked");
+            expect(readFileSync(this.path, "utf8")).to.equal(downgraded);
+        });
+
         it("forgets the session on lock and re-derives on unlock", async function () {
             await this.source.convert(VaultFormatID.C);
             await this.source.write();
@@ -218,6 +374,7 @@ describe("Format C (iocane/3)", function () {
         beforeEach(async function () {
             const tds = new TextDatasource(Credentials.fromDatasource({ type: "text" }, "test"));
             const credentials = Credentials.fromPassword("test");
+            allowFormatCCreation(credentials.id);
             const history = createSampleVault().format.getHistory();
             this.v0 = await tds.save(history, credentials);
             this.v1 = await tds.save(history, credentials);
@@ -242,7 +399,8 @@ describe("Format C (iocane/3)", function () {
             });
             await this.load(this.v2);
             const fileId = inspect(this.v2).fileId;
-            expect(this.records.get(fileId)).to.deep.equal({ seq: 2, kdf: TEST_KDF });
+            expect(this.records.get(fileId)).to.include({ seq: 2 });
+            expect(this.records.get(fileId).kdf).to.deep.equal(TEST_KDF);
             await this.load(this.v0);
             expect(rollbacks).to.deep.equal([{ fileId, seq: 0, lastSeq: 2 }]);
             // the highest seen counter is kept, so the warning repeats
@@ -338,10 +496,9 @@ describe("Format C (iocane/3)", function () {
 
     it("is not confused by tampered content", async function () {
         const tds = new TextDatasource(Credentials.fromDatasource({ type: "text" }, "test"));
-        const content = await tds.save(
-            createSampleVault().format.getHistory(),
-            Credentials.fromPassword("test")
-        );
+        const creds = Credentials.fromPassword("test");
+        allowFormatCCreation(creds.id);
+        const content = await tds.save(createSampleVault().format.getHistory(), creds);
         const bytes = containerOf(content);
         bytes[bytes.length - 1] ^= 1;
         writeFileSync(this.path, SIGNATURE + Buffer.from(bytes).toString("base64"));

@@ -15,9 +15,12 @@ import {
 import {
     FormatCKdfConfirmReason,
     FormatCKdfParams,
+    consumeFormatCCreation,
+    formatCError,
     getFormatCHooks,
     getFormatCSession,
     getV3,
+    nextVaultRecord,
     setFormatCSession
 } from "./formatC/sessions.js";
 import { base64ToBytes, bytesToBase64 } from "../tools/encoding.js";
@@ -57,7 +60,13 @@ export class VaultFormatC extends VaultFormatB {
         const vaultID = vaultIDFromHistory(rawContent);
         const entry = getFormatCSession(credentials.id);
         let data: Uint8Array;
-        if (entry && entry.session.isValid && entry.vaultID === vaultID) {
+        if (entry && entry.session.isValid && entry.vaultID !== vaultID) {
+            throw formatCError(
+                "FORMAT_C_NO_SESSION",
+                "Failed encoding format-C vault: the open session belongs to another vault"
+            );
+        }
+        if (entry && entry.session.isValid) {
             if (entry.password !== masterPassword) {
                 // Master password changed: rotate the data key, keep recipients
                 const hasKeyfile = v3
@@ -68,13 +77,27 @@ export class VaultFormatC extends VaultFormatB {
                         "Failed changing password: keyfile vaults are not supported here yet"
                     );
                 }
+                const previousEpoch = entry.session.epochId;
                 entry.session = await v3.rekey(entry.session, {
                     password: { password: masterPassword }
                 });
                 entry.password = masterPassword;
+                // Retired in the vault record once the write succeeds
+                entry.pendingEpoch = {
+                    current: entry.session.epochId,
+                    retire: [...(entry.pendingEpoch?.retire || []), previousEpoch]
+                };
             }
             data = v3.sealWithSession(entry.session, plaintext);
         } else {
+            // A new file (new id, counter 0) only when creating or converting:
+            // otherwise rollback and key-epoch history would reset silently
+            if (!consumeFormatCCreation(credentials.id)) {
+                throw formatCError(
+                    "FORMAT_C_NO_SESSION",
+                    "Failed encoding format-C vault: no open format-C session (unlock the vault again)"
+                );
+            }
             const hooks = getFormatCHooks();
             const created = await v3.createContainer(plaintext, {
                 password: { password: masterPassword },
@@ -115,7 +138,13 @@ export class VaultFormatC extends VaultFormatB {
         // decide whether to ask the user before running an expensive KDF
         const info = v3.inspectContainer(data);
         const record = hooks.getVaultRecord ? await hooks.getVaultRecord(info.fileId) : null;
-        let opened: { plaintext: Uint8Array; session: any; seq: number; fileId: string } = null;
+        let opened: {
+            plaintext: Uint8Array;
+            session: any;
+            seq: number;
+            fileId: string;
+            epochId: string;
+        } = null;
         // Fast path: a newer save of the file we already have open (no KDF)
         const entry = getFormatCSession(credentials.id);
         if (entry && entry.session.isValid && entry.password === masterPassword) {
@@ -158,15 +187,30 @@ export class VaultFormatC extends VaultFormatB {
                 { maxKdf: info.kdf, expectedContentType: FORMAT_C_CONTENT_TYPE }
             );
         }
-        const { plaintext, session, seq, fileId } = opened;
+        const { plaintext, session, seq, fileId, epochId } = opened;
+        // Key epochs (iocane/3 spec §4.7): a retired epoch is a replay of a
+        // rotated-away data key, e.g. by a former member. Refuse it outright.
+        // A new epoch is a rekey made elsewhere: core opens only with the
+        // password (a password slot can't be forged without it), so accept it
+        // and retire the previous one.
+        const known = record?.epoch
+            ? { current: record.epoch, retired: record.retiredEpochs || [] }
+            : null;
+        if (v3.assessKeyEpoch(known, epochId) === "retired") {
+            throw formatCError(
+                "KEY_EPOCH_REPLAYED",
+                "This vault file uses an encryption key that was already replaced. It may be an old copy served on purpose: it was not opened.",
+                { fileId }
+            );
+        }
         if (record && seq < record.seq && hooks.onRollback) {
             await hooks.onRollback({ fileId, seq, lastSeq: record.seq });
         }
         if (hooks.setVaultRecord) {
-            await hooks.setVaultRecord(fileId, {
-                seq: Math.max(seq, record ? record.seq : 0),
-                kdf: session.kdf
-            });
+            await hooks.setVaultRecord(
+                fileId,
+                nextVaultRecord(record, { seq, kdf: session.kdf, epoch: epochId })
+            );
         }
         const decompressed = await decompress(bytesToBase64(plaintext));
         const history = historyStringToArray(decompressed, VaultFormatID.C);
