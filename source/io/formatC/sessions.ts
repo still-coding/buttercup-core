@@ -1,4 +1,9 @@
+import { Layerr } from "layerr";
 import { getSharedAppEnv } from "../../env/appEnv.js";
+import { VaultFormatID } from "../../types.js";
+
+/** Retired key epochs remembered per file (oldest dropped first) */
+const MAX_RETIRED_EPOCHS = 64;
 
 export interface FormatCKdfParams {
     /** Memory in KiB */
@@ -15,6 +20,10 @@ export interface FormatCVaultRecord {
     seq: number;
     /** KDF parameters at the last successful open */
     kdf: FormatCKdfParams;
+    /** Current key epoch (iocane/3 epochId, changes on every rekey) */
+    epoch?: string;
+    /** Key epochs replaced by a rekey: a file in one of these is refused */
+    retiredEpochs?: string[];
 }
 
 export type FormatCKdfConfirmReason = "device-limit" | "increased";
@@ -51,6 +60,18 @@ export interface FormatCHooks {
      * roll back e.g. a revocation). Warn the user. Throwing aborts the open.
      */
     onRollback?: (info: { fileId: string; seq: number; lastSeq: number }) => void | Promise<void>;
+    /**
+     * Called when a vault source has loaded its file, before it counts as
+     * unlocked (nothing has been written yet). fileId is the format-C file id,
+     * or null for formats A/B. Throwing aborts the unlock: use it to refuse a
+     * vault that was upgraded to format C but now reads as an older format,
+     * or whose file id changed (another file put in its place).
+     */
+    checkLoadedVault?: (info: {
+        sourceID: string;
+        formatID: VaultFormatID;
+        fileId: string | null;
+    }) => void | Promise<void>;
 }
 
 let __hooks: FormatCHooks = {};
@@ -73,9 +94,87 @@ export interface FormatCSessionEntry {
     session: any;
     password: string;
     vaultID: string;
+    /**
+     * Key epoch change made by this device (rekey or new file) that becomes
+     * part of the vault record once the write succeeds
+     */
+    pendingEpoch?: { current: string; retire: string[] };
 }
 
 const __sessions = new Map<string, FormatCSessionEntry>();
+const __creationAllowed = new Set<string>();
+
+/**
+ * Allow the next format-C save with these credentials to start a NEW file
+ * (new file id, save counter 0). Needed only when creating a vault or
+ * converting one to format C; any other save without an open session is
+ * refused, so rollback and key-epoch history is never reset silently.
+ * VaultSource.convert() and new vault creation call this themselves.
+ */
+export function allowFormatCCreation(credentialsID: string): void {
+    __creationAllowed.add(credentialsID);
+}
+
+export function consumeFormatCCreation(credentialsID: string): boolean {
+    return __creationAllowed.delete(credentialsID);
+}
+
+function withRetired(list: string[], add: Array<string | undefined>, current: string): string[] {
+    const out = list.filter((epoch) => epoch !== current);
+    for (const epoch of add) {
+        if (epoch && epoch !== current && !out.includes(epoch)) out.push(epoch);
+    }
+    return out.slice(-MAX_RETIRED_EPOCHS);
+}
+
+/** The record after accepting an opened or written file in epoch `epoch` */
+export function nextVaultRecord(
+    record: FormatCVaultRecord | null,
+    update: { seq: number; kdf: FormatCKdfParams; epoch: string; retire?: string[] }
+): FormatCVaultRecord {
+    const retire = [...(update.retire || [])];
+    if (record?.epoch && record.epoch !== update.epoch) retire.push(record.epoch);
+    return {
+        seq: Math.max(update.seq, record ? record.seq : 0),
+        kdf: update.kdf,
+        epoch: update.epoch,
+        retiredEpochs: withRetired(record?.retiredEpochs || [], retire, update.epoch)
+    };
+}
+
+/**
+ * Record a successful write (call after the datasource saved): the save
+ * counter, and any key epoch change this device made (rekey or new file).
+ */
+export async function commitFormatCWrite(credentialsID: string): Promise<void> {
+    const entry = __sessions.get(credentialsID);
+    if (!entry || !entry.session?.isValid) return;
+    const hooks = getFormatCHooks();
+    const pending = entry.pendingEpoch;
+    entry.pendingEpoch = undefined;
+    if (!hooks.setVaultRecord) return;
+    const fileId = entry.session.fileId;
+    const record = hooks.getVaultRecord ? await hooks.getVaultRecord(fileId) : null;
+    await hooks.setVaultRecord(
+        fileId,
+        nextVaultRecord(record, {
+            seq: entry.session.seq,
+            kdf: entry.session.kdf,
+            epoch: entry.session.epochId,
+            retire: pending?.retire
+        })
+    );
+}
+
+/** File id of the format-C file opened with these credentials, if any */
+export function getFormatCFileID(credentialsID: string): string | null {
+    const entry = __sessions.get(credentialsID);
+    return entry && entry.session?.isValid ? entry.session.fileId : null;
+}
+
+export function formatCError(code: string, message: string, info: object = {}): Layerr {
+    return new Layerr({ info: { code, ...info } }, message);
+}
 
 export function getFormatCSession(credentialsID: string): FormatCSessionEntry | null {
     return __sessions.get(credentialsID) || null;

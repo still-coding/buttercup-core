@@ -23,7 +23,7 @@ export {
 } from "./io/formatA/signing.js";
 export { VaultFormatB } from "./io/VaultFormatB.js";
 export { VaultFormatC, FORMAT_C_CONTENT_TYPE } from "./io/VaultFormatC.js";
-export { setFormatCHooks } from "./io/formatC/sessions.js";
+export { allowFormatCCreation, setFormatCHooks } from "./io/formatC/sessions.js";
 export type {
     FormatCHooks,
     FormatCKdfParams,

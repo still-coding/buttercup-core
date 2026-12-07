@@ -19,7 +19,14 @@ import { VaultManager } from "./VaultManager.js";
 import { convertFormatAVault } from "../io/formatB/conversion.js";
 import { VaultFormatB } from "../io/VaultFormatB.js";
 import { VaultFormatC } from "../io/VaultFormatC.js";
-import { clearFormatCSession, transferFormatCSession } from "../io/formatC/sessions.js";
+import {
+    allowFormatCCreation,
+    clearFormatCSession,
+    commitFormatCWrite,
+    getFormatCFileID,
+    getFormatCHooks,
+    transferFormatCSession
+} from "../io/formatC/sessions.js";
 import { getFormatForID } from "../io/formatRouter.js";
 import { VaultFormatID, VaultLiveSnapshot, VaultSourceID, VaultSourceStatus } from "../types.js";
 
@@ -371,6 +378,13 @@ export class VaultSource extends EventEmitter {
                     ? convertFormatAVault(this.vault.format.source)
                     : JSON.parse(JSON.stringify(this.vault.format.source));
             this._vault = new Vault(new VaultFormatC(formatBSource));
+            // The next save starts the format-C file (new file id)
+            allowFormatCCreation(
+                prepareDatasourceCredentials(
+                    this._credentials as Credentials,
+                    this._datasource.type
+                ).id
+            );
             return;
         }
         throw new Layerr(`Failed converting source: Target format not valid: ${this.id}`);
@@ -609,18 +623,17 @@ export class VaultSource extends EventEmitter {
             };
             this._datasource.once("encryptedContent", encryptedCallback);
             // Save
+            const saveCredentials = prepareDatasourceCredentials(
+                this._credentials as Credentials,
+                this._datasource.type
+            );
             try {
-                await this._datasource.save(
-                    this._vault.format.history,
-                    prepareDatasourceCredentials(
-                        this._credentials as Credentials,
-                        this._datasource.type
-                    )
-                );
+                await this._datasource.save(this._vault.format.history, saveCredentials);
             } catch (err) {
                 this._datasource.off("encryptedContent", encryptedCallback);
                 throw err;
             }
+            await commitFormatCWrite(saveCredentials.id);
             // Clear state
             this._vault.format.dirty = false;
             // Handle offline state
@@ -713,10 +726,31 @@ export class VaultSource extends EventEmitter {
             // Perform pre-save or load
             if (initialiseRemote) {
                 const defaultVault = Vault.createWithDefaults();
+                // New vault: may start a format-C file if that is the default
+                allowFormatCCreation(credentials.id);
                 await datasource.save(defaultVault.format.history, credentials);
+                await commitFormatCWrite(credentials.id);
                 this._vault = defaultVault;
             } else {
                 const { Format, history } = await datasource.load(credentials);
+                // Let the app refuse it before it counts as unlocked, e.g. a
+                // format-C vault that now reads as format B (downgrade)
+                const { checkLoadedVault } = getFormatCHooks();
+                if (checkLoadedVault) {
+                    try {
+                        await checkLoadedVault({
+                            sourceID: this.id,
+                            formatID: Format.getFormatID(),
+                            fileId:
+                                Format.getFormatID() === VaultFormatID.C
+                                    ? getFormatCFileID(credentials.id)
+                                    : null
+                        });
+                    } catch (err) {
+                        clearFormatCSession(credentials.id);
+                        throw err;
+                    }
+                }
                 this._vault = Vault.createFromHistory(history, Format);
             }
             // Optimise storage
@@ -788,13 +822,12 @@ export class VaultSource extends EventEmitter {
      */
     async write() {
         await this._enqueueStateChange(async () => {
-            await this._datasource.save(
-                this._vault.format.history,
-                prepareDatasourceCredentials(
-                    this._credentials as Credentials,
-                    this._datasource.type
-                )
+            const saveCredentials = prepareDatasourceCredentials(
+                this._credentials as Credentials,
+                this._datasource.type
             );
+            await this._datasource.save(this._vault.format.history, saveCredentials);
+            await commitFormatCWrite(saveCredentials.id);
             this._vault.format.dirty = false;
             await this._updateInsights();
         }, /* stack */ "saving");

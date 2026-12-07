@@ -1,5 +1,17 @@
 # Core library changelog
 
+## v7.9.0 (still-coding fork, `@still-coding/buttercup`)
+_2026-12-07_
+
+ * **Security** (audit 2026-12-06): format C vaults now track iocane key epochs. A file in an epoch
+   this device retired (after a rekey, e.g. removing a recipient) is refused with `KEY_EPOCH_REPLAYED`.
+   Own rekeys retire the previous epoch once the write succeeds. Requires `@still-coding/iocane` 5.5.0.
+ * **Security**: a format C save without an open session no longer silently creates a new file; it
+   throws `FORMAT_C_NO_SESSION`. `VaultSource#convert(C)` and `initialiseRemote` allow creation; direct
+   `VaultFormatC` users call `allowFormatCCreation(credentialsID)`.
+ * **New**: `checkLoadedVault` format C hook, run after loading and before a vault counts as unlocked
+   (throwing aborts the unlock). Apps use it to refuse downgraded vaults.
+
 ## v7.8.0 (still-coding fork, `@still-coding/buttercup`)
 
  * **New**: vault **format C** (`b~>buttercup/c`): the format-B data model sealed in an
