@@ -1,5 +1,16 @@
 # Core library changelog
 
+## v7.10.0 (still-coding fork, `@still-coding/buttercup`)
+_2026-12-07_
+
+ * **Security** (audit 2026-12-06, finding 2): reads iocane/3 format version 2 (epoch links, iocane 5.6.0).
+   Vault records now keep the current epoch's `linkKeyId`, the anchor a later rekey's link chain must
+   reach. Core opens format C only with the password, which re-anchors the device, so linked and unlinked
+   rekeys from other devices both open; retired epochs are still refused.
+ * **New**: `writeEpochLinks` format C hook (default `false`). When `true`, rekeys this device makes
+   (master password change) link the new key epoch to the old one, and the file becomes version 2. Turn
+   it on only once every app that opens the vault reads version 2. A version-2 vault keeps linking.
+
 ## v7.9.0 (still-coding fork, `@still-coding/buttercup`)
 _2026-12-07_
 

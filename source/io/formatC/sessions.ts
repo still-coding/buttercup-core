@@ -24,6 +24,11 @@ export interface FormatCVaultRecord {
     epoch?: string;
     /** Key epochs replaced by a rekey: a file in one of these is refused */
     retiredEpochs?: string[];
+    /**
+     * Link key id of the current epoch (iocane/3 spec §4.11): the anchor a
+     * new epoch's link chain must reach
+     */
+    linkKeyId?: string;
 }
 
 export type FormatCKdfConfirmReason = "device-limit" | "increased";
@@ -67,6 +72,13 @@ export interface FormatCHooks {
      * vault that was upgraded to format C but now reads as an older format,
      * or whose file id changed (another file put in its place).
      */
+    /**
+     * Link each rekey this device makes to the previous key epoch (iocane/3
+     * format version 2, spec §4.11). Default false. Only readers with iocane
+     * 5.6+ open version-2 files: turn this on once every app that opens the
+     * vault has been updated. A vault that is already version 2 keeps linking.
+     */
+    writeEpochLinks?: boolean;
     checkLoadedVault?: (info: {
         sourceID: string;
         formatID: VaultFormatID;
@@ -130,7 +142,13 @@ function withRetired(list: string[], add: Array<string | undefined>, current: st
 /** The record after accepting an opened or written file in epoch `epoch` */
 export function nextVaultRecord(
     record: FormatCVaultRecord | null,
-    update: { seq: number; kdf: FormatCKdfParams; epoch: string; retire?: string[] }
+    update: {
+        seq: number;
+        kdf: FormatCKdfParams;
+        epoch: string;
+        linkKeyId?: string;
+        retire?: string[];
+    }
 ): FormatCVaultRecord {
     const retire = [...(update.retire || [])];
     if (record?.epoch && record.epoch !== update.epoch) retire.push(record.epoch);
@@ -138,7 +156,8 @@ export function nextVaultRecord(
         seq: Math.max(update.seq, record ? record.seq : 0),
         kdf: update.kdf,
         epoch: update.epoch,
-        retiredEpochs: withRetired(record?.retiredEpochs || [], retire, update.epoch)
+        retiredEpochs: withRetired(record?.retiredEpochs || [], retire, update.epoch),
+        ...(update.linkKeyId ? { linkKeyId: update.linkKeyId } : {})
     };
 }
 
@@ -161,6 +180,7 @@ export async function commitFormatCWrite(credentialsID: string): Promise<void> {
             seq: entry.session.seq,
             kdf: entry.session.kdf,
             epoch: entry.session.epochId,
+            linkKeyId: entry.session.linkKeyId,
             retire: pending?.retire
         })
     );

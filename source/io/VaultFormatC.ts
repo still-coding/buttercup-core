@@ -79,7 +79,8 @@ export class VaultFormatC extends VaultFormatB {
                 }
                 const previousEpoch = entry.session.epochId;
                 entry.session = await v3.rekey(entry.session, {
-                    password: { password: masterPassword }
+                    password: { password: masterPassword },
+                    writeLinks: !!getFormatCHooks().writeEpochLinks
                 });
                 entry.password = masterPassword;
                 // Retired in the vault record once the write succeeds
@@ -144,6 +145,8 @@ export class VaultFormatC extends VaultFormatB {
             seq: number;
             fileId: string;
             epochId: string;
+            linkKeyId: string;
+            linkedKeyIds: string[];
         } = null;
         // Fast path: a newer save of the file we already have open (no KDF)
         const entry = getFormatCSession(credentials.id);
@@ -187,16 +190,22 @@ export class VaultFormatC extends VaultFormatB {
                 { maxKdf: info.kdf, expectedContentType: FORMAT_C_CONTENT_TYPE }
             );
         }
-        const { plaintext, session, seq, fileId, epochId } = opened;
-        // Key epochs (iocane/3 spec §4.7): a retired epoch is a replay of a
-        // rotated-away data key, e.g. by a former member. Refuse it outright.
-        // A new epoch is a rekey made elsewhere: core opens only with the
-        // password (a password slot can't be forged without it), so accept it
-        // and retire the previous one.
+        const { plaintext, session, seq, fileId, epochId, linkKeyId } = opened;
+        // Key epochs (iocane/3 spec §4.7, §4.11): a retired epoch is a replay
+        // of a rotated-away data key, e.g. by a former member. Refuse it
+        // outright. A new epoch is a rekey made elsewhere, linked or not: core
+        // opens only with the password (a password slot can't be forged
+        // without it), which re-anchors this device, so accept it, retire the
+        // previous epoch and pin the new link key. (An X-Wing unlock would
+        // have to refuse "new-unlinked".)
         const known = record?.epoch
-            ? { current: record.epoch, retired: record.retiredEpochs || [] }
+            ? {
+                  current: record.epoch,
+                  retired: record.retiredEpochs || [],
+                  linkKeyId: record.linkKeyId
+              }
             : null;
-        if (v3.assessKeyEpoch(known, epochId) === "retired") {
+        if (v3.assessOpenedEpoch(known, opened) === "retired") {
             throw formatCError(
                 "KEY_EPOCH_REPLAYED",
                 "This vault file uses an encryption key that was already replaced. It may be an old copy served on purpose: it was not opened.",
@@ -209,7 +218,7 @@ export class VaultFormatC extends VaultFormatB {
         if (hooks.setVaultRecord) {
             await hooks.setVaultRecord(
                 fileId,
-                nextVaultRecord(record, { seq, kdf: session.kdf, epoch: epochId })
+                nextVaultRecord(record, { seq, kdf: session.kdf, epoch: epochId, linkKeyId })
             );
         }
         const decompressed = await decompress(bytesToBase64(plaintext));

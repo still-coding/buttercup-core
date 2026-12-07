@@ -304,6 +304,88 @@ describe("Format C (iocane/3)", function () {
             expect(record.seq).to.equal(inspect(readFileSync(this.path, "utf8")).seq);
         });
 
+        describe("epoch links (iocane/3 format version 2)", function () {
+            beforeEach(function () {
+                this.records = new Map();
+                this.setHooks = (extra = {}) =>
+                    setFormatCHooks({
+                        kdfProfile: TEST_KDF,
+                        getVaultRecord: (fileId) => this.records.get(fileId) || null,
+                        setVaultRecord: (fileId, record) => void this.records.set(fileId, record),
+                        ...extra
+                    });
+                this.openRemote = (password = "test") =>
+                    v3.openContainer(containerOf(readFileSync(this.path, "utf8")), {
+                        type: "password",
+                        password
+                    });
+            });
+
+            it("records the link key id of the epoch it opened", async function () {
+                this.setHooks();
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                await this.source.unlock(Credentials.fromPassword("test"));
+                const remote = await this.openRemote();
+                const record = this.records.get(remote.fileId);
+                expect(record.linkKeyId).to.be.a("string").and.equal(remote.linkKeyId);
+            });
+
+            it("keeps writing version 1 unless the app asks for links", async function () {
+                this.setHooks();
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.changeMasterPassword("test", "n3w-password");
+                expect(containerOf(readFileSync(this.path, "utf8"))[4]).to.equal(1);
+            });
+
+            it("links its own rekey when asked, and records the new link key", async function () {
+                this.setHooks({ writeEpochLinks: true });
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                const before = await this.openRemote();
+                await this.source.changeMasterPassword("test", "n3w-password");
+                const data = containerOf(readFileSync(this.path, "utf8"));
+                expect(data[4]).to.equal(2);
+                const after = await this.openRemote("n3w-password");
+                expect(after.linkedKeyIds).to.deep.equal([before.linkKeyId, after.linkKeyId]);
+                const record = this.records.get(after.fileId);
+                expect(record.linkKeyId).to.equal(after.linkKeyId);
+                expect(record.retiredEpochs).to.include(before.epochId);
+            });
+
+            it("opens a linked rekey made on another device", async function () {
+                this.setHooks();
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                await this.source.unlock(Credentials.fromPassword("test"));
+                const remote = await this.openRemote();
+                const rekeyed = await v3.rekey(remote.session, {
+                    password: { password: "test" },
+                    writeLinks: true
+                });
+                writeFileSync(
+                    this.path,
+                    SIGNATURE +
+                        Buffer.from(v3.sealWithSession(rekeyed, remote.plaintext)).toString(
+                            "base64"
+                        )
+                );
+                await this.source.lock();
+                await this.source.unlock(Credentials.fromPassword("test"));
+                const record = this.records.get(remote.fileId);
+                expect(record.epoch).to.equal(rekeyed.epochId);
+                expect(record.linkKeyId).to.equal(rekeyed.linkKeyId);
+                expect(record.retiredEpochs).to.include(remote.epochId);
+                // Our next save keeps the links (version 2)
+                this.source.vault.findGroupsByTitle("General")[0].createEntry("After");
+                await this.source.save();
+                expect(containerOf(readFileSync(this.path, "utf8"))[4]).to.equal(2);
+            });
+        });
+
         it("refuses to start a new file when saving without an open session (finding 6)", async function () {
             await this.source.convert(VaultFormatID.C);
             await this.source.write();
