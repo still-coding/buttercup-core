@@ -1,7 +1,7 @@
 # Core library changelog
 
 ## v7.10.0 (still-coding fork, `@still-coding/buttercup`)
-_unreleased_
+_2026-12-07_
 
  * **Security** (audit 2026-12-06, finding 2): reads iocane/3 format version 2 (epoch links, iocane 5.6.0).
    Vault records now keep the current epoch's `linkKeyId`, the anchor a later rekey's link chain must
