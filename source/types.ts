@@ -31,6 +31,10 @@ export interface DatasourceConfigurationDropbox extends DatasourceConfiguration 
     type: "dropbox";
     path: string;
     token: string;
+    /** With appKey: a PKCE sign-in that can renew its short-lived token */
+    refreshToken?: string;
+    /** The application's own Dropbox app key (not secret) */
+    appKey?: string;
 }
 
 export interface DatasourceConfigurationGoogleDrive extends DatasourceConfiguration {

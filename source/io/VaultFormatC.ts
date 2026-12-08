@@ -18,9 +18,11 @@ import {
     consumeFormatCCreation,
     formatCError,
     getFormatCHooks,
+    getFormatCPasswordKey,
     getFormatCSession,
     getV3,
     nextVaultRecord,
+    setFormatCPasswordKey,
     setFormatCSession
 } from "./formatC/sessions.js";
 import { base64ToBytes, bytesToBase64 } from "../tools/encoding.js";
@@ -78,11 +80,14 @@ export class VaultFormatC extends VaultFormatB {
                     );
                 }
                 const previousEpoch = entry.session.epochId;
+                // One Argon2id run for the vault and the stored source record
+                const key = await v3.newPasswordKey(masterPassword, entry.session.kdf);
                 entry.session = await v3.rekey(entry.session, {
-                    password: { password: masterPassword },
+                    password: { key },
                     writeLinks: !!getFormatCHooks().writeEpochLinks
                 });
                 entry.password = masterPassword;
+                setFormatCPasswordKey(credentials.id, key);
                 // Retired in the vault record once the write succeeds
                 entry.pendingEpoch = {
                     current: entry.session.epochId,
@@ -100,11 +105,15 @@ export class VaultFormatC extends VaultFormatB {
                 );
             }
             const hooks = getFormatCHooks();
+            const key = await v3.newPasswordKey(
+                masterPassword,
+                hooks.kdfProfile || v3.ARGON2_PROFILES.standard
+            );
             const created = await v3.createContainer(plaintext, {
-                password: { password: masterPassword },
-                kdf: hooks.kdfProfile || v3.ARGON2_PROFILES.standard,
+                password: { key },
                 contentType: FORMAT_C_CONTENT_TYPE
             });
+            setFormatCPasswordKey(credentials.id, key);
             setFormatCSession(credentials.id, {
                 session: created.session,
                 password: masterPassword,
@@ -148,6 +157,7 @@ export class VaultFormatC extends VaultFormatB {
             linkKeyId: string;
             linkedKeyIds: string[];
         } = null;
+        let pendingKey: any = null;
         // Fast path: a newer save of the file we already have open (no KDF)
         const entry = getFormatCSession(credentials.id);
         if (entry && entry.session.isValid && entry.password === masterPassword) {
@@ -159,6 +169,16 @@ export class VaultFormatC extends VaultFormatB {
                 if (err?.code !== "WRONG_CREDENTIALS") throw err;
                 // rekeyed elsewhere (or another file): full open below
             }
+        }
+        // A password key from unlocking the stored source record (or an
+        // earlier open) fits if the file still uses its salt: no KDF at all
+        const heldKey = getFormatCPasswordKey(credentials.id);
+        if (!opened && heldKey && v3.passwordKeyMatches(heldKey, data)) {
+            opened = await v3.openContainer(
+                data,
+                { type: "password-key", key: heldKey },
+                { expectedContentType: FORMAT_C_CONTENT_TYPE }
+            );
         }
         if (!opened) {
             const deviceLimit: FormatCKdfParams = hooks.maxKdf || v3.DEVICE_KDF_LIMITS.desktop;
@@ -183,14 +203,22 @@ export class VaultFormatC extends VaultFormatB {
                     );
                 }
             }
-            opened = await v3.openContainer(
-                data,
-                { type: "password", password: masterPassword },
-                // policy decided above: allow exactly the inspected parameters
-                { maxKdf: info.kdf, expectedContentType: FORMAT_C_CONTENT_TYPE }
-            );
+            // policy decided above: allow exactly the inspected parameters
+            const key = await v3.derivePasswordKey(data, masterPassword, { maxKdf: info.kdf });
+            try {
+                opened = await v3.openContainer(
+                    data,
+                    { type: "password-key", key },
+                    { expectedContentType: FORMAT_C_CONTENT_TYPE }
+                );
+            } catch (err) {
+                key.destroy();
+                throw err;
+            }
+            // Kept for sealing the source record: committed below once accepted
+            pendingKey = key;
         }
-        const { plaintext, session, seq, fileId, epochId, linkKeyId } = opened;
+        const { plaintext, session, seq, fileId, epochId, linkKeyId, linkedKeyIds } = opened;
         // Key epochs (iocane/3 spec §4.7, §4.11): a retired epoch is a replay
         // of a rotated-away data key, e.g. by a former member. Refuse it
         // outright. A new epoch is a rekey made elsewhere, linked or not: core
@@ -202,25 +230,39 @@ export class VaultFormatC extends VaultFormatB {
             ? {
                   current: record.epoch,
                   retired: record.retiredEpochs || [],
-                  linkKeyId: record.linkKeyId
+                  linkKeyId: record.linkKeyId,
+                  retiredLinkKeyIds: record.retiredLinkKeyIds || []
               }
             : null;
         if (v3.assessOpenedEpoch(known, opened) === "retired") {
+            if (pendingKey) pendingKey.destroy();
             throw formatCError(
                 "KEY_EPOCH_REPLAYED",
                 "This vault file uses an encryption key that was already replaced. It may be an old copy served on purpose: it was not opened.",
                 { fileId }
             );
         }
-        if (record && seq < record.seq && hooks.onRollback) {
-            await hooks.onRollback({ fileId, seq, lastSeq: record.seq });
+        try {
+            if (record && seq < record.seq && hooks.onRollback) {
+                await hooks.onRollback({ fileId, seq, lastSeq: record.seq });
+            }
+            if (hooks.setVaultRecord) {
+                await hooks.setVaultRecord(
+                    fileId,
+                    nextVaultRecord(record, {
+                        seq,
+                        kdf: session.kdf,
+                        epoch: epochId,
+                        linkKeyId,
+                        linkedKeyIds
+                    })
+                );
+            }
+        } catch (err) {
+            if (pendingKey) pendingKey.destroy();
+            throw err;
         }
-        if (hooks.setVaultRecord) {
-            await hooks.setVaultRecord(
-                fileId,
-                nextVaultRecord(record, { seq, kdf: session.kdf, epoch: epochId, linkKeyId })
-            );
-        }
+        if (pendingKey) setFormatCPasswordKey(credentials.id, pendingKey);
         const decompressed = await decompress(bytesToBase64(plaintext));
         const history = historyStringToArray(decompressed, VaultFormatID.C);
         setFormatCSession(credentials.id, {

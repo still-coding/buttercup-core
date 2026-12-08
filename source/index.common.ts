@@ -95,6 +95,13 @@ export { AppEnv, AppEnvGetPropertyOptions } from "./env/core/appEnv.js";
 export { getSharedAppEnv } from "./env/appEnv.js";
 
 export { generateUUID } from "./tools/uuid.js";
+export {
+    createDropboxAuthRequest,
+    dropboxStateMatches,
+    exchangeDropboxCode,
+    refreshDropboxToken
+} from "./tools/dropboxAuth.js";
+export type { DropboxAuthRequest, DropboxTokens } from "./tools/dropboxAuth.js";
 export { EntryURLType, getEntryPath, getEntryURLs } from "./tools/entry.js";
 export {
     base64ToBytes,

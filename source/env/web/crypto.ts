@@ -1,7 +1,6 @@
 import { createAdapter, v3 } from "iocane/web";
 import { CRYPTO_PBKDF2_ROUNDS, CRYPTO_RANDOM_STRING_CHARS } from "../core/constants.js";
-
-const UINT16_MAX = 65535;
+import { secureRandomString } from "../../tools/random.js";
 
 let __derivationRoundsOverride = CRYPTO_PBKDF2_ROUNDS;
 
@@ -29,15 +28,9 @@ export function getCryptoResources() {
     };
 }
 
+// Was a constant string (array never filled): audit 2026-12-08, finding 5
 function randomString(length: number): Promise<string> {
-    return Promise.resolve().then(() => {
-        const randCharsLen = CRYPTO_RANDOM_STRING_CHARS.length;
-        const randArr = new Uint16Array(length);
-        return randArr.reduce((output, nextVal) => {
-            const ind = Math.floor((nextVal / UINT16_MAX) * randCharsLen);
-            return `${output}${CRYPTO_RANDOM_STRING_CHARS[ind]}`;
-        }, "");
-    });
+    return Promise.resolve().then(() => secureRandomString(length, CRYPTO_RANDOM_STRING_CHARS));
 }
 
 function setDerivationRounds(rounds: number = null) {
