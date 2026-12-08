@@ -21,7 +21,7 @@ _2026-12-08_
    Dropbox source configured with `refreshToken` and `appKey` renews its access token on a 401, stores it
    and emits `"updated"`. Legacy token-only sources are unchanged.
  * Dependencies: `webdav` 5.12 (`fast-xml-parser` 5.12.1), `form-data` 4.0.7, `minimatch` override; CI
-   actions pinned by commit and a fixed npm for publishing. Requires `@still-coding/iocane` 5.7.0.
+   actions pinned by commit and a fixed npm for publishing. Requires `@still-coding/iocane` 5.7.1.
 
 ## v7.10.0 (still-coding fork, `@still-coding/buttercup`)
 _2026-12-07_
