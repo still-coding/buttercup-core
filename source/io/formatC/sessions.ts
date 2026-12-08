@@ -2,7 +2,7 @@ import { Layerr } from "layerr";
 import { getSharedAppEnv } from "../../env/appEnv.js";
 import { VaultFormatID } from "../../types.js";
 
-/** Retired key epochs remembered per file (oldest dropped first) */
+/** Retired key epochs (and link key ids) remembered per file (oldest dropped first) */
 const MAX_RETIRED_EPOCHS = 64;
 
 export interface FormatCKdfParams {
@@ -29,6 +29,13 @@ export interface FormatCVaultRecord {
      * new epoch's link chain must reach
      */
     linkKeyId?: string;
+    /**
+     * Link key ids of superseded epochs: the ancestors on every accepted link
+     * chain and the epochs this device retired. A file whose own link key id
+     * is listed is refused, even if this device never opened that epoch
+     * (iocane/3 spec §4.11, skipped epochs)
+     */
+    retiredLinkKeyIds?: string[];
 }
 
 export type FormatCKdfConfirmReason = "device-limit" | "increased";
@@ -66,19 +73,19 @@ export interface FormatCHooks {
      */
     onRollback?: (info: { fileId: string; seq: number; lastSeq: number }) => void | Promise<void>;
     /**
-     * Called when a vault source has loaded its file, before it counts as
-     * unlocked (nothing has been written yet). fileId is the format-C file id,
-     * or null for formats A/B. Throwing aborts the unlock: use it to refuse a
-     * vault that was upgraded to format C but now reads as an older format,
-     * or whose file id changed (another file put in its place).
-     */
-    /**
      * Link each rekey this device makes to the previous key epoch (iocane/3
      * format version 2, spec §4.11). Default false. Only readers with iocane
      * 5.6+ open version-2 files: turn this on once every app that opens the
      * vault has been updated. A vault that is already version 2 keeps linking.
      */
     writeEpochLinks?: boolean;
+    /**
+     * Called when a vault source has loaded its file, before it counts as
+     * unlocked (nothing has been written yet). fileId is the format-C file id,
+     * or null for formats A/B. Throwing aborts the unlock: use it to refuse a
+     * vault that was upgraded to format C but now reads as an older format,
+     * or whose file id changed (another file put in its place).
+     */
     checkLoadedVault?: (info: {
         sourceID: string;
         formatID: VaultFormatID;
@@ -114,6 +121,9 @@ export interface FormatCSessionEntry {
 }
 
 const __sessions = new Map<string, FormatCSessionEntry>();
+// Password keys (iocane/3 spec §4.12) per credentials instance: one Argon2id
+// result for the vault file and the device's stored source record
+const __passwordKeys = new Map<string, any>();
 const __creationAllowed = new Set<string>();
 
 /**
@@ -139,6 +149,25 @@ function withRetired(list: string[], add: Array<string | undefined>, current: st
     return out.slice(-MAX_RETIRED_EPOCHS);
 }
 
+/** Password key held for some credentials (valid only), or null */
+export function getFormatCPasswordKey(credentialsID: string): any {
+    const key = __passwordKeys.get(credentialsID);
+    return key && key.isValid ? key : null;
+}
+
+/** Hold a password key for some credentials (destroys the one it replaces) */
+export function setFormatCPasswordKey(credentialsID: string, key: any): void {
+    const previous = __passwordKeys.get(credentialsID);
+    if (previous && previous !== key) previous.destroy();
+    __passwordKeys.set(credentialsID, key);
+}
+
+function clearFormatCPasswordKey(credentialsID: string): void {
+    const key = __passwordKeys.get(credentialsID);
+    if (key) key.destroy();
+    __passwordKeys.delete(credentialsID);
+}
+
 /** The record after accepting an opened or written file in epoch `epoch` */
 export function nextVaultRecord(
     record: FormatCVaultRecord | null,
@@ -147,17 +176,28 @@ export function nextVaultRecord(
         kdf: FormatCKdfParams;
         epoch: string;
         linkKeyId?: string;
+        /** The accepted file's verified chain (oldest first, ending with linkKeyId) */
+        linkedKeyIds?: string[];
         retire?: string[];
     }
 ): FormatCVaultRecord {
     const retire = [...(update.retire || [])];
-    if (record?.epoch && record.epoch !== update.epoch) retire.push(record.epoch);
+    const epochChanged = !!record?.epoch && record.epoch !== update.epoch;
+    if (epochChanged) retire.push(record.epoch);
+    const retireLinks = [
+        ...(update.linkedKeyIds || []).slice(0, -1),
+        ...(epochChanged && record.linkKeyId ? [record.linkKeyId] : [])
+    ];
+    const retiredLinkKeyIds = update.linkKeyId
+        ? withRetired(record?.retiredLinkKeyIds || [], retireLinks, update.linkKeyId)
+        : record?.retiredLinkKeyIds || [];
     return {
         seq: Math.max(update.seq, record ? record.seq : 0),
         kdf: update.kdf,
         epoch: update.epoch,
         retiredEpochs: withRetired(record?.retiredEpochs || [], retire, update.epoch),
-        ...(update.linkKeyId ? { linkKeyId: update.linkKeyId } : {})
+        ...(update.linkKeyId ? { linkKeyId: update.linkKeyId } : {}),
+        ...(retiredLinkKeyIds.length > 0 ? { retiredLinkKeyIds } : {})
     };
 }
 
@@ -210,13 +250,16 @@ export function setFormatCSession(credentialsID: string, entry: FormatCSessionEn
  */
 export function clearFormatCSession(credentialsID: string): void {
     __sessions.delete(credentialsID);
+    clearFormatCPasswordKey(credentialsID);
 }
 
 /**
  * Move a session to new credentials (master password change). The next save
- * notices the different password and rekeys (new DEK) before sealing.
+ * notices the different password and rekeys (new DEK) before sealing. The
+ * password key belongs to the old password and is destroyed, not moved.
  */
 export function transferFormatCSession(fromCredentialsID: string, toCredentialsID: string): void {
+    clearFormatCPasswordKey(fromCredentialsID);
     const entry = __sessions.get(fromCredentialsID);
     if (!entry) return;
     __sessions.delete(fromCredentialsID);

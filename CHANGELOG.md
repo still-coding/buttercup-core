@@ -1,5 +1,28 @@
 # Core library changelog
 
+## v7.11.0 (still-coding fork, `@still-coding/buttercup`)
+_2026-12-08_
+
+ * **Security** (audit 2026-12-08, finding 1): the stored source record of a **format C** vault (its
+   connection settings and cloud tokens) is now an iocane/3 container (`v3\n…`, content type
+   `buttercup-source-record`) sealed with the vault's own Argon2id password key, instead of the legacy
+   PBKDF2 encryption under the master password. Guessing the password through the record now costs what
+   it costs through the vault. Unlock still runs Argon2id once: the key that opens the record opens the
+   vault file (iocane 5.7 password keys). A legacy record is replaced right after the first unlock
+   (`"updated"` is emitted so the manager stores it). Format A/B vaults keep the legacy record.
+   `testMasterPassword` compares in memory while unlocked.
+ * **Security** (finding 6): vault records keep `retiredLinkKeyIds`, the ancestors of every accepted link
+   chain; a file in such an epoch is refused with `KEY_EPOCH_REPLAYED` even if this device never opened
+   that epoch.
+ * **Security** (finding 5): the web build's `crypto/v1/randomString` (attachment keys) returned a constant
+   string. It now uses `crypto.getRandomValues` with rejection sampling.
+ * **New**: Dropbox sign-in with the application's own app key: `createDropboxAuthRequest` (PKCE S256,
+   random state, refresh token), `dropboxStateMatches`, `exchangeDropboxCode`, `refreshDropboxToken`. A
+   Dropbox source configured with `refreshToken` and `appKey` renews its access token on a 401, stores it
+   and emits `"updated"`. Legacy token-only sources are unchanged.
+ * Dependencies: `webdav` 5.12 (`fast-xml-parser` 5.12.1), `form-data` 4.0.7, `minimatch` override; CI
+   actions pinned by commit and a fixed npm for publishing. Requires `@still-coding/iocane` 5.7.0.
+
 ## v7.10.0 (still-coding fork, `@still-coding/buttercup`)
 _2026-12-07_
 

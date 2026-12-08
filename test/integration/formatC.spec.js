@@ -9,6 +9,8 @@ import * as ioKeys from "iocane/dist/v3/keys.js";
 import { concatBytes } from "iocane/dist/v3/encoding.js";
 import { __exportDEKForTesting } from "iocane/dist/v3/container.js";
 import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { argon2idAsync } from "@noble/hashes/argon2.js";
+import { createAdapter } from "iocane";
 import {
     Credentials,
     FileDatasource,
@@ -439,6 +441,187 @@ describe("Format C (iocane/3)", function () {
             expect(seen[1]).to.include({ formatID: VaultFormatID.B, fileId: null });
             expect(this.source.status).to.equal("locked");
             expect(readFileSync(this.path, "utf8")).to.equal(downgraded);
+        });
+
+        describe("stored source record (audit 2026-12-08, finding 1)", function () {
+            beforeEach(function () {
+                this.argonCalls = 0;
+                setUncheckedArgon((password, salt, { m, t, p }) => {
+                    this.argonCalls += 1;
+                    return argon2idAsync(password, salt, { m, t, p, dkLen: 32 });
+                });
+                this.storedRecord = async (source = this.source) =>
+                    JSON.parse(await source.dehydrate()).credentials;
+                this.vaultData = () => containerOf(readFileSync(this.path, "utf8"));
+                this.recordData = (record) =>
+                    new Uint8Array(Buffer.from(record.slice("v3\n".length), "base64"));
+            });
+
+            it("seals the record with the vault's own Argon2id salt and parameters", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                const record = await this.storedRecord();
+                expect(record.startsWith("v3\n")).to.be.true;
+                // the legacy PBKDF2 path can't open it at all
+                const legacy = await createAdapter()
+                    .decrypt(record, "test")
+                    .then(
+                        () => "opened",
+                        () => "refused"
+                    );
+                expect(legacy).to.equal("refused");
+                const sealed = this.recordData(record);
+                const info = v3.inspectContainer(sealed);
+                expect(info.contentType).to.equal("buttercup-source-record");
+                expect(info.kdf).to.deep.equal(TEST_KDF);
+                // one guess = one Argon2id run with the vault's parameters
+                const key = await v3.derivePasswordKey(this.vaultData(), "test");
+                expect(v3.passwordKeyMatches(key, sealed)).to.be.true;
+                const opened = await v3.openContainer(sealed, { type: "password-key", key });
+                expect(
+                    JSON.parse(new TextDecoder().decode(opened.plaintext)).datasource.path
+                ).to.equal(this.path);
+                const wrong = await v3.derivePasswordKey(sealed, "wrong");
+                const err = await v3
+                    .openContainer(sealed, { type: "password-key", key: wrong })
+                    .catch((e) => e);
+                expect(err.code).to.equal("WRONG_CREDENTIALS");
+            });
+
+            it("unlocks with a single Argon2 run", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                this.argonCalls = 0;
+                await this.source.unlock(Credentials.fromPassword("test"));
+                expect(this.argonCalls).to.equal(1);
+                expect(loginPassword(this.source.vault)).to.equal("passw0rd");
+                // saves and the record re-seal need no Argon2 either
+                this.source.vault.findGroupsByTitle("General")[0].createEntry("More");
+                await this.source.save();
+                await this.storedRecord();
+                await this.source.lock();
+                expect(this.argonCalls).to.equal(1);
+            });
+
+            it("refuses a wrong password at the record and stays locked", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                const err = await this.source
+                    .unlock(Credentials.fromPassword("wrong"))
+                    .catch((e) => e);
+                expect(err).to.be.an("error");
+                expect(this.source.status).to.equal("locked");
+                expect(await this.source.testMasterPassword("wrong")).to.be.false;
+                expect(await this.source.testMasterPassword("test")).to.be.true;
+                await this.source.unlock(Credentials.fromPassword("test"));
+                expect(await this.source.testMasterPassword("test")).to.be.true;
+                expect(await this.source.testMasterPassword("wrong")).to.be.false;
+            });
+
+            it("replaces a legacy record of a format-C vault after unlocking", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                // a source stored by an older version: PBKDF2 record
+                const legacy = await createFileSource(this.path);
+                const before = await this.storedRecord(legacy);
+                expect(before.startsWith("bc~3>")).to.be.true;
+                let updated = 0;
+                legacy.on("updated", () => (updated += 1));
+                await legacy.unlock(Credentials.fromPassword("test"));
+                expect(updated).to.equal(1);
+                const after = await this.storedRecord(legacy);
+                expect(after.startsWith("v3\n")).to.be.true;
+                await legacy.lock();
+                this.argonCalls = 0;
+                await legacy.unlock(Credentials.fromPassword("test"));
+                expect(this.argonCalls).to.equal(1);
+            });
+
+            it("keeps format A/B vaults on the legacy record", async function () {
+                const record = await this.storedRecord();
+                expect(record.startsWith("bc~3>")).to.be.true;
+            });
+
+            it("follows a master password change", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.changeMasterPassword("test", "n3w password");
+                const record = await this.storedRecord();
+                const sealed = this.recordData(record);
+                const key = await v3.derivePasswordKey(this.vaultData(), "n3w password");
+                expect(v3.passwordKeyMatches(key, sealed)).to.be.true;
+                const old = await v3
+                    .openContainer(sealed, { type: "password", password: "test" })
+                    .catch((e) => e);
+                expect(old.code).to.equal("WRONG_CREDENTIALS");
+                await this.source.lock();
+                this.argonCalls = 0;
+                await this.source.unlock(Credentials.fromPassword("n3w password"));
+                expect(this.argonCalls).to.equal(1);
+            });
+
+            it("catches up when another device rekeyed the vault", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                const remote = await v3.openContainer(this.vaultData(), {
+                    type: "password",
+                    password: "test"
+                });
+                const rekeyed = await v3.rekey(remote.session, { password: { password: "test" } });
+                writeFileSync(
+                    this.path,
+                    SIGNATURE +
+                        Buffer.from(v3.sealWithSession(rekeyed, remote.plaintext)).toString(
+                            "base64"
+                        )
+                );
+                this.argonCalls = 0;
+                await this.source.unlock(Credentials.fromPassword("test"));
+                // record salt no longer fits the vault: one more run, then re-sealed
+                expect(this.argonCalls).to.equal(2);
+                const key = await v3.derivePasswordKey(this.vaultData(), "test");
+                const sealed = this.recordData(await this.storedRecord());
+                expect(v3.passwordKeyMatches(key, sealed)).to.be.true;
+            });
+        });
+
+        it("refuses an epoch it skipped but saw retired on a chain (audit 2026-12-08, finding 6)", async function () {
+            const records = new Map();
+            setFormatCHooks({
+                kdfProfile: TEST_KDF,
+                getVaultRecord: (fileId) => records.get(fileId) || null,
+                setVaultRecord: (fileId, record) => void records.set(fileId, record)
+            });
+            await this.source.convert(VaultFormatID.C);
+            await this.source.write();
+            await this.source.lock();
+            // elsewhere: epoch 0 -> 1 -> 2 with the same password, linked
+            const write = (data) =>
+                writeFileSync(this.path, SIGNATURE + Buffer.from(data).toString("base64"));
+            const remote = await v3.openContainer(containerOf(readFileSync(this.path, "utf8")), {
+                type: "password",
+                password: "test"
+            });
+            const e1 = await v3.rekey(remote.session, {
+                password: { password: "test" },
+                writeLinks: true
+            });
+            const d1 = v3.sealWithSession(e1, remote.plaintext);
+            const e2 = await v3.rekey(e1, { password: { password: "test" } });
+            write(v3.sealWithSession(e2, remote.plaintext));
+            await this.source.unlock(Credentials.fromPassword("test"));
+            const [record] = [...records.values()];
+            expect(record.retiredLinkKeyIds).to.have.lengthOf(2);
+            await this.source.lock();
+            // a former member serves epoch 1, which this device never opened
+            write(d1);
+            const err = await this.source.unlock(Credentials.fromPassword("test")).catch((e) => e);
+            expect(Layerr.info(err).code).to.equal("KEY_EPOCH_REPLAYED");
+            expect(this.source.status).to.equal("locked");
         });
 
         it("forgets the session on lock and re-derives on unlock", async function () {

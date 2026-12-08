@@ -25,9 +25,17 @@ import {
     commitFormatCWrite,
     getFormatCFileID,
     getFormatCHooks,
+    setFormatCPasswordKey,
     transferFormatCSession
 } from "../io/formatC/sessions.js";
+import { constantTimeEqual } from "../tools/compare.js";
 import { getFormatForID } from "../io/formatRouter.js";
+import {
+    isSealedRecord,
+    openSourceRecord,
+    sealSourceRecord,
+    usesSealedRecord
+} from "../credentials/sealedRecord.js";
 import { VaultFormatID, VaultLiveSnapshot, VaultSourceID, VaultSourceStatus } from "../types.js";
 
 interface StateChangeEnqueuedFunction {
@@ -59,15 +67,39 @@ const COLOUR_TEST = /^#([a-f0-9]{3}|[a-f0-9]{6})$/i;
 const DEFAULT_COLOUR = "#000000";
 const DEFAULT_ORDER = 1000;
 
-function processDehydratedCredentials(
+/**
+ * Decrypt a stored source record. A sealed (iocane/3) record also yields the
+ * password key, which opens the format-C vault file without a second Argon2
+ * run; the caller owns it (hold it with setFormatCPasswordKey, or destroy it).
+ */
+async function processDehydratedCredentials(
     credentialsString: string,
     masterPassword: string
-): Promise<Credentials> {
+): Promise<{ credentials: Credentials; key: any }> {
+    if (isSealedRecord(credentialsString)) {
+        return openSourceRecord(credentialsString, masterPassword);
+    }
     if (/^v1\n/.test(credentialsString)) {
         const [, sourceCredStr] = credentialsString.split("\n");
-        return Credentials.fromSecureString(sourceCredStr, masterPassword);
+        return {
+            credentials: await Credentials.fromSecureString(sourceCredStr, masterPassword),
+            key: null
+        };
     }
-    return Credentials.fromSecureString(credentialsString, masterPassword);
+    return {
+        credentials: await Credentials.fromSecureString(credentialsString, masterPassword),
+        key: null
+    };
+}
+
+/** Encrypt unlocked source credentials for storage */
+function secureSourceRecord(credentials: Credentials): Promise<string> {
+    // While a format-C vault is open: seal with its password key (no weaker
+    // than the vault). Formats A/B keep the legacy record: the vault file
+    // itself is no stronger than it.
+    return usesSealedRecord(credentials)
+        ? sealSourceRecord(credentials)
+        : credentials.toSecureString();
 }
 
 /**
@@ -412,7 +444,7 @@ export class VaultSource extends EventEmitter {
             } else if (this.status === VaultSource.STATUS_LOCKED) {
                 payload.credentials = this._credentials;
             } else {
-                payload.credentials = await (<Credentials>this._credentials).toSecureString();
+                payload.credentials = await secureSourceRecord(<Credentials>this._credentials);
             }
             return JSON.stringify(payload);
         });
@@ -518,7 +550,7 @@ export class VaultSource extends EventEmitter {
             const currentDatasource = this._datasource;
             const currentAttachmentMgr = this._attachmentManager;
             try {
-                const credentialsStr = await (<Credentials>this._credentials).toSecureString();
+                const credentialsStr = await secureSourceRecord(<Credentials>this._credentials);
                 clearFormatCSession((<Credentials>currentCredentials).id);
                 this._credentials = credentialsStr;
                 this._datasource = null;
@@ -663,12 +695,17 @@ export class VaultSource extends EventEmitter {
         ) {
             throw new Error(`Source in invalid state for password test: ${this.status}`);
         }
-        const credStr =
-            this.status === VaultSourceStatus.Locked
-                ? (this._credentials as string)
-                : await (<Credentials>this._credentials).toSecureString();
+        if (this.status === VaultSourceStatus.Unlocked) {
+            // No KDF run (and no oracle on the stored record) while unlocked
+            const current = getMasterPassword((<Credentials>this._credentials).id);
+            return typeof password === "string" && constantTimeEqual(password, current);
+        }
         try {
-            await processDehydratedCredentials(credStr, password);
+            const { key } = await processDehydratedCredentials(
+                this._credentials as string,
+                password
+            );
+            if (key) key.destroy();
             return true;
         } catch (err) {
             return false;
@@ -694,11 +731,19 @@ export class VaultSource extends EventEmitter {
         const masterPassword = getMasterPassword(vaultCredentials.id);
         const originalCredentials = this._credentials;
         this._status = VaultSource.STATUS_PENDING;
+        let unlockingCredentialsID: string = null;
         await this._enqueueStateChange(async () => {
             // Get offline content if available and requested
             const offlineContent = loadOfflineCopy ? await this.getOfflineContent() : null;
-            const credentials: Credentials = (this._credentials =
-                await processDehydratedCredentials(this._credentials as string, masterPassword));
+            const recordWasSealed = isSealedRecord(this._credentials);
+            const { credentials, key: recordKey } = await processDehydratedCredentials(
+                this._credentials as string,
+                masterPassword
+            );
+            this._credentials = credentials;
+            unlockingCredentialsID = credentials.id;
+            // Opens the vault file below without another Argon2 run (if it fits)
+            if (recordKey) setFormatCPasswordKey(credentials.id, recordKey);
             // Initialise datasource
             const datasource = (this._datasource = credentialsToDatasource(
                 Credentials.fromCredentials(credentials, masterPassword)
@@ -776,7 +821,13 @@ export class VaultSource extends EventEmitter {
             this._status = VaultSource.STATUS_UNLOCKED;
             this._attachmentManager = new AttachmentManager(this);
             this.emit("unlocked");
+            // A format-C vault still stored with a legacy (PBKDF2) record:
+            // have the manager store it again, sealed (audit 2026-12-08, 1)
+            if (!recordWasSealed && usesSealedRecord(credentials)) {
+                this.emit("updated");
+            }
         }).catch((err) => {
+            if (unlockingCredentialsID) clearFormatCSession(unlockingCredentialsID);
             this._status = VaultSource.STATUS_LOCKED;
             this._vault = null;
             this._datasource = null;

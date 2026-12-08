@@ -139,6 +139,16 @@ export class Credentials {
     static async fromSecureString(content: string, masterPassword: string): Promise<Credentials> {
         const decrypt = getSharedAppEnv().getProperty("crypto/v1/decryptText");
         const decryptedContent = await decrypt(unsignEncryptedContent(content), masterPassword);
+        return Credentials.fromDecryptedContent(decryptedContent, masterPassword);
+    }
+
+    /**
+     * Create a new instance from decrypted secure content (JSON)
+     * @param decryptedContent The decrypted JSON payload
+     * @param masterPassword The master password to store with it
+     * @protected
+     */
+    static fromDecryptedContent(decryptedContent: string, masterPassword: string): Credentials {
         const credentialsData = JSON.parse(decryptedContent);
         // Handle compatibility updates for legacy credentials
         if (credentialsData.datasource) {

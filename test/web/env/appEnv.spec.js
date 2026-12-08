@@ -1,6 +1,17 @@
 import { getSharedAppEnv } from "../../../source/index.web.js";
 
 describe("appEnv", function () {
+    describe("crypto/v1/randomString (audit 2026-12-08, finding 5)", function () {
+        const randomString = getSharedAppEnv().getProperty("crypto/v1/randomString");
+
+        it("returns different, non-constant strings", async function () {
+            const [a, b] = await Promise.all([randomString(48), randomString(48)]);
+            expect(a).to.have.lengthOf(48);
+            expect(a).to.not.equal(b);
+            expect(new Set(a).size).to.be.above(10);
+        });
+    });
+
     describe("compression", function () {
         describe("v1", function () {
             const compress = getSharedAppEnv().getProperty("compression/v1/compressText");
