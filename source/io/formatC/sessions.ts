@@ -150,6 +150,11 @@ function withRetired(list: string[], add: Array<string | undefined>, current: st
 }
 
 /** Password key held for some credentials (valid only), or null */
+/**
+ * The Argon2id password key of an open format C vault (by its datasource
+ * credentials id), or null. Owned by core: use it only to seal, never
+ * destroy it; it is destroyed when the vault locks or its password changes.
+ */
 export function getFormatCPasswordKey(credentialsID: string): any {
     const key = __passwordKeys.get(credentialsID);
     return key && key.isValid ? key : null;

@@ -1,6 +1,6 @@
 {
   "name": "@still-coding/buttercup",
-  "version": "7.11.0",
+  "version": "7.11.1",
   "description": "A NodeJS password vault (maintained fork with the post-quantum-ready iocane/3 vault format).",
   "type": "module",
   "exports": {
