@@ -64,7 +64,7 @@ export default class LocalFileDatasource extends TextDatasource {
     }
 
     /**
-     * Save archive contents to the WebDAV service
+     * Save archive contents to the local file
      * @param history Archive history
      * @param credentials The credentials for encryption
      * @returns A promise resolving when the save is complete

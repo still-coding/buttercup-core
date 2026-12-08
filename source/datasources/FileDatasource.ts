@@ -1,6 +1,5 @@
-import fs from "fs";
+import fs from "fs/promises";
 import path from "path";
-import pify from "pify";
 import { TextDatasource } from "./TextDatasource.js";
 import { fireInstantiationHandlers, registerDatasource } from "./register.js";
 import { Credentials } from "../credentials/Credentials.js";
@@ -42,11 +41,11 @@ export class FileDatasource extends TextDatasource {
         };
         const { path } = datasourceConfig;
         this._filename = path;
-        this.mkdir = pify(fs.mkdir);
-        this.readFile = pify(fs.readFile);
-        this.stat = pify(fs.stat);
-        this.unlink = pify(fs.unlink);
-        this.writeFile = pify(fs.writeFile);
+        this.mkdir = fs.mkdir;
+        this.readFile = fs.readFile;
+        this.stat = fs.stat;
+        this.unlink = fs.unlink;
+        this.writeFile = fs.writeFile;
         this.type = "file";
         fireInstantiationHandlers("file", this);
     }

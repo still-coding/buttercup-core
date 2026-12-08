@@ -1,15 +1,15 @@
 import EventEmitter from "eventemitter3";
-import { forEachAsync } from "foreachasync";
-import globals from "global";
 import { TextDatasource } from "./TextDatasource.js";
 
+const globalRef = globalThis as typeof globalThis & { _bcupAuthMgr?: boolean };
+
 function markGlobalPresence() {
-    if (typeof globals._bcupAuthMgr !== "undefined") {
+    if (typeof globalRef._bcupAuthMgr !== "undefined") {
         console.warn(
             "Detected multiple Buttercup authentication managers for datasources: Multiple copies of the same library may have been bundled together"
         );
     }
-    globals._bcupAuthMgr = true;
+    globalRef._bcupAuthMgr = true;
 }
 
 let __sharedManager: DatasourceAuthManager;
@@ -60,26 +60,26 @@ export default class DatasourceAuthManager extends EventEmitter {
      * @throws {Error} Throws if no handlers have been specified
      * @memberof DatasourceAuthManager
      */
-    executeAuthHandlers(datasourceType: string, datasourceInst: TextDatasource): Promise<void> {
+    async executeAuthHandlers(
+        datasourceType: string,
+        datasourceInst: TextDatasource
+    ): Promise<void> {
         const handlers = this._handlers[datasourceType];
         if (!Array.isArray(handlers)) {
-            return Promise.reject(
-                new Error(
-                    `Failed executing auth handlers: No handlers registered for datasource type: ${datasourceType}`
-                )
+            throw new Error(
+                `Failed executing auth handlers: No handlers registered for datasource type: ${datasourceType}`
             );
         }
-        return Promise.resolve()
-            .then(() => forEachAsync(handlers, (handler) => handler(datasourceInst)))
-            .then(() => {
-                /**
-                 * Event for when the handlers have been fired
-                 */
-                this.emit("authHandlersExecuted", {
-                    datasource: datasourceInst,
-                    datasourceType
-                });
-            });
+        for (const handler of handlers) {
+            await handler(datasourceInst);
+        }
+        /**
+         * Event for when the handlers have been fired
+         */
+        this.emit("authHandlersExecuted", {
+            datasource: datasourceInst,
+            datasourceType
+        });
     }
 
     /**
@@ -87,7 +87,7 @@ export default class DatasourceAuthManager extends EventEmitter {
      * @param datasourceType The datasource type
      * @param handler The handler function
      * @example
-     *  authManager.registerHandler("googledrive", datasource => {
+     *  authManager.registerHandler("dropbox", datasource => {
      *      return renewTokens().then(({ accessToken, refreshToken }) => {
      *          datasource.token = accessToken;
      *          datasource.refreshToken = refreshToken;

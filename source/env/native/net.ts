@@ -1,9 +1,7 @@
-import { createClient } from "webdav";
-import { DropboxClient } from "@buttercup/dropbox-client";
+import { DropboxClient } from "../../net/dropbox.js";
 
 export function getNetResources() {
     return {
-        "net/dropbox/v1/newClient": (token: string) => new DropboxClient(token),
-        "net/webdav/v1/newClient": createClient
+        "net/dropbox/v1/newClient": (token: string) => new DropboxClient(token)
     };
 }

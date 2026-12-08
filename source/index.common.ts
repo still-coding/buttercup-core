@@ -42,11 +42,11 @@ export {
 export { TextDatasource } from "./datasources/TextDatasource.js";
 export { MemoryDatasource } from "./datasources/MemoryDatasource.js";
 export { FileDatasource } from "./datasources/FileDatasource.js";
-export { default as WebDAVDatasource } from "./datasources/WebDAVDatasource.js";
 export { default as DropboxDatasource } from "./datasources/DropboxDatasource.js";
-export { default as GoogleDriveDatasource } from "./datasources/GoogleDriveDatasource.js";
 export { default as DatasourceAuthManager } from "./datasources/DatasourceAuthManager.js";
 export { registerDatasource } from "./datasources/register.js";
+export { DropboxClient } from "./net/dropbox.js";
+export type { DropboxClientConfig, DropboxPathInfo } from "./net/dropbox.js";
 
 export {
     ConsumeVaultFacadeOptions,

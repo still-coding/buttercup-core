@@ -1,5 +1,4 @@
-import { createClient } from "webdav";
-import { DropboxClient } from "@buttercup/dropbox-client";
+import { DropboxClient } from "../../net/dropbox.js";
 
 export function getNetResources() {
     return {
@@ -7,7 +6,6 @@ export function getNetResources() {
             new DropboxClient(token, {
                 compat: true,
                 compatCorsHack: false
-            }),
-        "net/webdav/v1/newClient": createClient
+            })
     };
 }
