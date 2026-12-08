@@ -15,6 +15,7 @@ Fixes from the re-check of the 2026-12-08 audit:
  * New: `getFormatCPasswordKey(credentialsID)` lends apps the open vault's Argon2id password key (for
    sealing app data with the vault's own cost, without another Argon2 run). Core owns and destroys it.
  * `testMasterPassword` compares in NFC form while unlocked, as the KDF does.
+ * Requires `@still-coding/iocane` 5.7.2.
  * Dependencies: `uuid` (deprecated, advisory) replaced by `crypto.randomUUID` on Node and a
    `getRandomValues` v4 UUID on web; unused `form-data` removed.
 
