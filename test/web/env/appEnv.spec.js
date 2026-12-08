@@ -12,6 +12,20 @@ describe("appEnv", function () {
         });
     });
 
+    describe("rng/v1/uuid", function () {
+        const uuid = getSharedAppEnv().getProperty("rng/v1/uuid");
+
+        it("returns distinct version 4 UUIDs", function () {
+            const ids = Array.from({ length: 200 }, () => uuid());
+            for (const id of ids) {
+                expect(id).to.match(
+                    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+                );
+            }
+            expect(new Set(ids).size).to.equal(ids.length);
+        });
+    });
+
     describe("compression", function () {
         describe("v1", function () {
             const compress = getSharedAppEnv().getProperty("compression/v1/compressText");
