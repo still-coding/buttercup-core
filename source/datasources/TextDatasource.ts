@@ -1,5 +1,6 @@
 import EventEmitter from "eventemitter3";
-import hash from "hash.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Credentials } from "../credentials/Credentials.js";
 import { credentialsAllowsPurpose, getCredentials } from "../credentials/memory/credentials.js";
 import { detectFormat, getFormatForID } from "../io/formatRouter.js";
@@ -133,7 +134,7 @@ export class TextDatasource extends EventEmitter {
         if (!content) {
             throw new Error("Failed getting ID: Datasource requires content for ID generation");
         }
-        return hash.sha256().update(content).digest("hex");
+        return bytesToHex(sha256(utf8ToBytes(content)));
     }
 
     /**

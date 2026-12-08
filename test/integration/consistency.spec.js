@@ -1,5 +1,4 @@
 import { expect } from "chai";
-import { dirSync } from "tmp";
 import {
     Credentials,
     Group,
@@ -9,7 +8,6 @@ import {
     VaultSource,
     setDefaultFormat
 } from "../../dist/node/index.js";
-import { PASSWORD, PATH, PORT, USERNAME, createServer } from "../resources/webdavServer.js";
 
 const EMPTY_TRASH_EVERY = 100;
 const ENTRIES_PER_GROUP = 25;
@@ -43,15 +41,8 @@ function getAllChildIDs(group) {
 }
 
 describe("consistency", function () {
-    beforeEach(async function () {
-        // Server
-        this.dir = dirSync().name;
-        this.server = createServer(this.dir, "basic");
-        await this.server.start();
-    });
-
-    afterEach(async function () {
-        await this.server.stop();
+    beforeEach(function () {
+        this.property = `consistency-${globalThis.crypto.randomUUID()}`;
     });
 
     [
@@ -64,18 +55,14 @@ describe("consistency", function () {
                 this.vaultManager = new VaultManager({
                     autoUpdate: false
                 });
-                const webdavURL = `http://localhost:${PORT}${PATH}`;
                 const creds = Credentials.fromDatasource(
                     {
-                        endpoint: webdavURL,
-                        password: PASSWORD,
-                        path: "/test.bcup",
-                        type: "webdav",
-                        username: USERNAME
+                        property: this.property,
+                        type: "memory"
                     },
                     "test"
                 );
-                this.vaultSource = new VaultSource("Test", "webdav", await creds.toSecureString());
+                this.vaultSource = new VaultSource("Test", "memory", await creds.toSecureString());
                 await this.vaultManager.addSource(this.vaultSource);
                 await this.vaultSource.unlock(Credentials.fromPassword("test"), {
                     initialiseRemote: true,

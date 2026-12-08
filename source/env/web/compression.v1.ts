@@ -1,15 +1,28 @@
 import { gzip, ungzip } from "pako";
 
+function bytesToBinaryString(bytes: Uint8Array): string {
+    let output = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+        output += String.fromCharCode(bytes[i]);
+    }
+    return output;
+}
+
+function binaryStringToBytes(text: string): Uint8Array {
+    const output = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i += 1) {
+        output[i] = text.charCodeAt(i);
+    }
+    return output;
+}
+
 /**
  * Compress text using GZIP
  * @param text The text to compress
  * @returns Compressed text
  */
 function compress(text: string): string {
-    return gzip(text, {
-        level: 9,
-        to: "string"
-    });
+    return bytesToBinaryString(gzip(text, { level: 9 }));
 }
 
 /**
@@ -18,7 +31,7 @@ function compress(text: string): string {
  * @returns Decompressed text
  */
 function decompress(text: string): string {
-    return ungzip(text, { to: "string" });
+    return new TextDecoder().decode(ungzip(binaryStringToBytes(text)));
 }
 
 export function getCompressionResources() {

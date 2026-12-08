@@ -1,5 +1,6 @@
 import { expect } from "chai";
-import hashJS from "hash.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { utf8ToBytes } from "@noble/hashes/utils.js";
 import {
     Credentials,
     DropboxDatasource,
@@ -44,14 +45,34 @@ describe("Dropbox PKCE sign-in (audit 2026-12-08, findings 4 and 10)", function 
         expect(q.get("response_type")).to.equal("code");
         expect(q.get("token_access_type")).to.equal("offline");
         expect(q.get("code_challenge_method")).to.equal("S256");
-        expect(q.get("code_challenge")).to.equal(
-            base64Url(hashJS.sha256().update(a.codeVerifier).digest())
-        );
+        expect(q.get("code_challenge")).to.equal(base64Url(sha256(utf8ToBytes(a.codeVerifier))));
         expect(q.get("state")).to.equal(a.state);
         expect(a.codeVerifier).to.have.length.within(43, 128);
         expect(a.state).to.not.equal(b.state);
         expect(a.codeVerifier).to.not.equal(b.codeVerifier);
         expect(a.url).to.not.include(a.codeVerifier);
+    });
+
+    it("matches the legacy PKCE base64url vector", function () {
+        const originalGetRandomValues = globalThis.crypto.getRandomValues;
+        globalThis.crypto.getRandomValues = (bytes) => {
+            const offset = bytes.length === 32 ? 0 : 32;
+            for (let i = 0; i < bytes.length; i += 1) bytes[i] = offset + i;
+            return bytes;
+        };
+        try {
+            const request = createDropboxAuthRequest({
+                appKey: "key",
+                redirectUri: "http://127.0.0.1:53682/"
+            });
+            expect(request.codeVerifier).to.equal("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8");
+            expect(request.state).to.equal("ICEiIyQlJicoKSorLC0uLw");
+            expect(new URL(request.url).searchParams.get("code_challenge")).to.equal(
+                "6oZqdX5MOLq_qBJ8vppAnT4fk6AP8UiP9zX8-Rev_9A"
+            );
+        } finally {
+            globalThis.crypto.getRandomValues = originalGetRandomValues;
+        }
     });
 
     it("compares the returned state exactly", function () {

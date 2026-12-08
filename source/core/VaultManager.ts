@@ -1,6 +1,5 @@
 import EventEmitter from "eventemitter3";
 import { Layerr } from "layerr";
-import isPromise from "is-promise";
 import { ChannelQueue } from "@buttercup/channel-queue";
 import { MemoryStorageInterface } from "../storage/MemoryStorageInterface.js";
 import { VaultSource } from "./VaultSource.js";
@@ -246,7 +245,7 @@ export class VaultManager extends EventEmitter {
                     restoreAutoUpdating();
                     throw err;
                 }
-                if (!isPromise(retVal)) {
+                if (!retVal || typeof (<Promise<any>>retVal).then !== "function") {
                     // No promise, so restore immediately:
                     restoreAutoUpdating();
                     return retVal;

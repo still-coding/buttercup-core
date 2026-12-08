@@ -1,4 +1,5 @@
-import hashJS from "hash.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 // Dropbox OAuth2 with PKCE (no client secret) and refresh tokens, for an app
 // key registered by the application. Replaces the implicit grant through the
@@ -53,7 +54,7 @@ export function createDropboxAuthRequest(options: {
     const { appKey, redirectUri } = options;
     if (!appKey || !redirectUri) throw new Error("Dropbox app key and redirect URI are required");
     const codeVerifier = randomToken(32);
-    const challenge = base64Url(hashJS.sha256().update(codeVerifier).digest());
+    const challenge = base64Url(sha256(utf8ToBytes(codeVerifier)));
     const state = randomToken(16);
     const query = new URLSearchParams({
         client_id: appKey,

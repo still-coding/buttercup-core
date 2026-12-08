@@ -1,5 +1,22 @@
 # Core library changelog
 
+## v8.0.0 (still-coding fork)
+_2026-12-09_
+
+ * **Breaking**: Google Drive support is removed, including `GoogleDriveDatasource`,
+   `DatasourceConfigurationGoogleDrive`, its datasource registration and the
+   `@buttercup/googledrive-client` dependency.
+ * **Breaking**: WebDAV support is removed, including `WebDAVDatasource`,
+   `DatasourceConfigurationWebDAV`, its datasource registration, the
+   `"net/webdav/v1/newClient"` app-environment resource and the `webdav` dependency.
+ * **New**: `DropboxClient`, `DropboxClientConfig` and `DropboxPathInfo` are exported from the package
+   root. Core now owns the Dropbox client, preserving the existing datasource and file-interface request
+   and result formats with `globalThis.fetch` in normal and browser-compatibility modes.
+ * Requires `@still-coding/iocane` 6 (its legacy stream API, which core never used, is removed).
+ * Dependencies: `hash.js` replaced by `@noble/hashes` with byte-identical SHA-256 output; `pako` updated
+   to 2.x with legacy compression decoding retained; trivial `global`, `foreachasync`, `is-promise`,
+   `path-posix` and `pify` dependencies replaced by platform APIs.
+
 ## v7.11.1 (still-coding fork)
 _2026-12-08_
 

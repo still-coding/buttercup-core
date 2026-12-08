@@ -37,13 +37,6 @@ export interface DatasourceConfigurationDropbox extends DatasourceConfiguration 
     appKey?: string;
 }
 
-export interface DatasourceConfigurationGoogleDrive extends DatasourceConfiguration {
-    type: "googledrive";
-    fileID: string;
-    refreshToken: string;
-    token: string;
-}
-
 export interface DatasourceConfigurationFile extends DatasourceConfiguration {
     type: "file";
     path: string;
@@ -52,14 +45,6 @@ export interface DatasourceConfigurationFile extends DatasourceConfiguration {
 export interface DatasourceConfigurationMemory extends DatasourceConfiguration {
     type: "memory";
     property: string;
-}
-
-export interface DatasourceConfigurationWebDAV extends DatasourceConfiguration {
-    type: "webdav";
-    endpoint: string;
-    password: string;
-    path: string;
-    username: string;
 }
 
 export interface DatasourceLoadedData {
