@@ -1,5 +1,24 @@
 # Core library changelog
 
+## v7.11.1 (still-coding fork)
+_2026-12-08_
+
+Fixes from the re-check of the 2026-12-08 audit:
+
+ * **Fix** (R2): a stored source record whose Argon2id parameters are above the device limit is no longer
+   refused without asking. The record takes the vault's parameters, so a vault the user accepted above the
+   limit used to lock itself out after its first unlock. `hooks.confirmKdf` is now asked for the record, as
+   for the vault file.
+ * **Security** (R5): `VaultManager.addSource(source, { store: false })` adds a vault without writing its
+   PBKDF2-encrypted record; call `dehydrateSource` after the first unlock, so a format C vault's stored record
+   is only ever the sealed one.
+ * New: `getFormatCPasswordKey(credentialsID)` lends apps the open vault's Argon2id password key (for
+   sealing app data with the vault's own cost, without another Argon2 run). Core owns and destroys it.
+ * `testMasterPassword` compares in NFC form while unlocked, as the KDF does.
+ * Requires `@still-coding/iocane` 5.7.2.
+ * Dependencies: `uuid` (deprecated, advisory) replaced by `crypto.randomUUID` on Node and a
+   `getRandomValues` v4 UUID on web; unused `form-data` removed.
+
 ## v7.11.0 (still-coding fork, `@still-coding/buttercup`)
 _2026-12-08_
 

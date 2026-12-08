@@ -1,5 +1,5 @@
 import { expect } from "chai";
-import { v4 as uuid } from "uuid";
+const uuid = () => globalThis.crypto.randomUUID();
 import { Credentials, MemoryDatasource, Vault } from "../../../dist/node/index.js";
 
 describe("MemoryDatasource", function () {

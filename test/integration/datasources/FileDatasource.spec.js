@@ -1,6 +1,6 @@
 import { join } from "path";
 import { expect } from "chai";
-import { v4 as uuid } from "uuid";
+const uuid = () => globalThis.crypto.randomUUID();
 import { dir } from "tmp";
 import { Credentials, FileDatasource, Vault } from "../../../dist/node/index.js";
 

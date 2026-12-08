@@ -698,7 +698,12 @@ export class VaultSource extends EventEmitter {
         if (this.status === VaultSourceStatus.Unlocked) {
             // No KDF run (and no oracle on the stored record) while unlocked
             const current = getMasterPassword((<Credentials>this._credentials).id);
-            return typeof password === "string" && constantTimeEqual(password, current);
+            // Same Unicode form as iocane uses for the KDF (NFC)
+            return (
+                typeof password === "string" &&
+                typeof current === "string" &&
+                constantTimeEqual(password.normalize("NFC"), current.normalize("NFC"))
+            );
         }
         try {
             const { key } = await processDehydratedCredentials(

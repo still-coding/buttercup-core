@@ -17,6 +17,14 @@ interface StateChangeEnqueuedFunction {
 
 export interface VaultManagerAddSourceOptions {
     order?: number;
+    /**
+     * Write the source to storage now (default). Pass false when adding a
+     * vault that is about to be unlocked, then call dehydrateSource once it
+     * is: a format C vault's stored record is then only ever the Argon2id
+     * sealed one, never the PBKDF2-encrypted string it starts as
+     * (re-check 2026-12-08, R5).
+     */
+    store?: boolean;
 }
 
 export interface VaultManagerOptions {
@@ -106,7 +114,7 @@ export class VaultManager extends EventEmitter {
      * @memberof VaultManager
      */
     async addSource(source: VaultSource, opts: VaultManagerAddSourceOptions = {}) {
-        const { order: orderOverride } = opts;
+        const { order: orderOverride, store = true } = opts;
         const existing = this._sources.find((src) => src.id === source.id);
         if (existing) return;
         await this.enqueueStateChange(async () => {
@@ -121,8 +129,10 @@ export class VaultManager extends EventEmitter {
             source.on("updated", () => this.emit("sourcesUpdated"));
             source.on("locked", () => this.emit("sourcesUpdated"));
             source.on("unlocked", () => this.emit("sourcesUpdated"));
-            const dehydratedString = await source.dehydrate();
-            await this._storeDehydratedSource(source.id, dehydratedString);
+            if (store) {
+                const dehydratedString = await source.dehydrate();
+                await this._storeDehydratedSource(source.id, dehydratedString);
+            }
             this.emit("sourcesUpdated");
         });
     }

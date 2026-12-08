@@ -23,6 +23,8 @@ import {
     VaultSource,
     allowFormatCCreation,
     detectFormat,
+    getFormatCPasswordKey,
+    MemoryStorageInterface,
     setDefaultFormat,
     setFormatCHooks
 } from "../../dist/node/index.js";
@@ -455,6 +457,84 @@ describe("Format C (iocane/3)", function () {
                 this.vaultData = () => containerOf(readFileSync(this.path, "utf8"));
                 this.recordData = (record) =>
                     new Uint8Array(Buffer.from(record.slice("v3\n".length), "base64"));
+            });
+
+            it("asks before opening a record above the device limit, as for the file (re-check R2)", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                const below = { m: 8192, t: 1, p: 1 };
+                const asked = [];
+                let answer = true;
+                setFormatCHooks({
+                    kdfProfile: TEST_KDF,
+                    maxKdf: below,
+                    confirmKdf: async (info) => {
+                        asked.push(info.reason);
+                        return answer;
+                    }
+                });
+                // accepted: unlocks, and keeps unlocking (it used to lock itself out)
+                await this.source.unlock(Credentials.fromPassword("test"));
+                await this.source.lock();
+                await this.source.unlock(Credentials.fromPassword("test"));
+                expect(this.source.status).to.equal("unlocked");
+                expect(asked.length).to.be.greaterThan(0);
+                await this.source.lock();
+                // declined: refused before Argon2, still locked
+                answer = false;
+                this.argonCalls = 0;
+                const err = await this.source
+                    .unlock(Credentials.fromPassword("test"))
+                    .catch((e) => e);
+                expect(err).to.be.an("error");
+                expect(
+                    Layerr.info(err).code || Layerr.info(Layerr.cause(err) || err).code
+                ).to.equal("KDF_LIMIT_EXCEEDED");
+                expect(this.argonCalls).to.equal(0);
+                expect(this.source.status).to.equal("locked");
+            });
+
+            it("can add a vault without storing its PBKDF2 record first (re-check R5)", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                const storage = new MemoryStorageInterface();
+                const manager = new VaultManager({
+                    autoUpdate: false,
+                    cacheStorage: new MemoryStorageInterface(),
+                    sourceStorage: storage
+                });
+                const creds = Credentials.fromDatasource({ type: "file", path: this.path }, "test");
+                const added = new VaultSource("Added", "file", await creds.toSecureString());
+                await manager.addSource(added, { store: false });
+                expect(await storage.getAllKeys()).to.deep.equal([]);
+                await added.unlock(Credentials.fromPassword("test"));
+                await manager.dehydrateSource(added);
+                const keys = await storage.getAllKeys();
+                expect(keys.length).to.equal(1);
+                const stored = JSON.parse(await storage.getValue(keys[0])).credentials;
+                expect(stored.startsWith("v3\n")).to.be.true;
+            });
+
+            it("lends apps the open vault's password key until it locks", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.lock();
+                await this.source.unlock(Credentials.fromPassword("test"));
+                const key = getFormatCPasswordKey(this.source._credentials.id);
+                expect(key).to.not.equal(null);
+                expect(v3.passwordKeyMatches(key, this.vaultData())).to.be.true;
+                await this.source.lock();
+                expect(key.isValid).to.be.false;
+            });
+
+            it("compares the password in NFC form while unlocked", async function () {
+                await this.source.convert(VaultFormatID.C);
+                await this.source.write();
+                await this.source.changeMasterPassword("test", "caf\u00e9");
+                expect(await this.source.testMasterPassword("cafe\u0301")).to.be.true;
+                expect(await this.source.testMasterPassword("cafe")).to.be.false;
             });
 
             it("seals the record with the vault's own Argon2id salt and parameters", async function () {

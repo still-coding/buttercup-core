@@ -1,3 +1,4 @@
+import { Layerr } from "layerr";
 import { Credentials } from "./Credentials.js";
 import { credentialsAllowsPurpose, getCredentials } from "./memory/credentials.js";
 import { getMasterPassword } from "./memory/password.js";
@@ -78,11 +79,26 @@ export async function openSourceRecord(
     const v3 = getV3();
     const hooks = getFormatCHooks();
     const data = base64ToBytes(record.slice(SEALED_RECORD_PREFIX.length));
-    // The record is local, but don't let a tampered one run Argon2 beyond the
-    // device ceiling (no prompt: the vault file asks again if it needs more)
-    const key = await v3.derivePasswordKey(data, masterPassword, {
-        maxKdf: hooks.maxKdf || v3.DEVICE_KDF_LIMITS.desktop
-    });
+    // The record is local, but a tampered one must not run Argon2 beyond the
+    // device ceiling unasked. The record takes the vault's KDF, so a vault the
+    // user accepted above the ceiling has a record above it too: ask the same
+    // question as for the file (re-check 2026-12-08, R2), never refuse silently.
+    const limit = hooks.maxKdf || v3.DEVICE_KDF_LIMITS.desktop;
+    const { kdf } = v3.inspectContainer(data);
+    let maxKdf = limit;
+    if (kdf.m > limit.m || kdf.t > limit.t || kdf.p > limit.p) {
+        const confirmed = hooks.confirmKdf
+            ? await hooks.confirmKdf({ kdf, reason: "device-limit", previous: null })
+            : false;
+        if (!confirmed) {
+            throw new Layerr(
+                { info: { code: "KDF_LIMIT_EXCEEDED", kdf, reason: "device-limit" } },
+                `Vault key derivation settings (Argon2id m=${kdf.m} KiB, t=${kdf.t}, p=${kdf.p}) were not accepted`
+            );
+        }
+        maxKdf = { m: kdf.m, t: kdf.t, p: kdf.p };
+    }
+    const key = await v3.derivePasswordKey(data, masterPassword, { maxKdf });
     try {
         const { plaintext } = await v3.openContainer(
             data,

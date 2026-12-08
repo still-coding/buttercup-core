@@ -1,4 +1,4 @@
-import { v4 as uuid } from "uuid";
+const uuid = () => globalThis.crypto.randomUUID();
 import { Credentials, MemoryDatasource, Vault } from "../../source/index.web.js";
 
 function arrayBuffersAreEqual(a, b) {

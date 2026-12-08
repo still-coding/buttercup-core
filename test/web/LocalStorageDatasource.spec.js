@@ -1,4 +1,4 @@
-import { v4 as uuid } from "uuid";
+const uuid = () => globalThis.crypto.randomUUID();
 import { Credentials, LocalStorageDatasource, Vault } from "../../source/index.web.js";
 
 describe("LocalStorageDatasource", function () {
