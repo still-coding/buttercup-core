@@ -1,6 +1,8 @@
 import { expect } from "chai";
 import { fileSync } from "tmp";
 import { Credentials, VaultManager, VaultSource } from "../../dist/node/index.js";
+import { getCredentials } from "../../dist/node/credentials/memory/credentials.js";
+import { getMasterPassword } from "../../dist/node/credentials/memory/password.js";
 
 describe("VaultManager", function () {
     describe("with file datasource", function () {
@@ -51,6 +53,25 @@ describe("VaultManager", function () {
             await this.vaultSource1.lock();
             await this.vaultSource1.unlock(Credentials.fromPassword("test2"));
             expect(this.vaultSource1.status).to.equal(VaultSource.STATUS_UNLOCKED);
+        });
+
+        it("drops the unlocked credentials from memory when locked", async function () {
+            const sourceCredsID = this.vaultSource1._credentials.id;
+            const datasourceCredsID = this.vaultSource1._datasource._credentials.id;
+            expect(getMasterPassword(sourceCredsID)).to.equal("test");
+            expect(getCredentials(datasourceCredsID)).to.be.an("object");
+            await this.vaultSource1.lock();
+            for (const id of [sourceCredsID, datasourceCredsID]) {
+                expect(getCredentials(id)).to.equal(null);
+                expect(getMasterPassword(id)).to.equal(null);
+            }
+            const unlockCreds = Credentials.fromPassword("test");
+            await this.vaultSource1.unlock(unlockCreds);
+            expect(this.vaultSource1.status).to.equal(VaultSource.STATUS_UNLOCKED);
+            expect(getMasterPassword(unlockCreds.id)).to.equal("test");
+            await this.vaultSource1.lock();
+            // The caller's own credentials are left alone
+            expect(getMasterPassword(unlockCreds.id)).to.equal("test");
         });
 
         describe("sources", function () {

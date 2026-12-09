@@ -3,8 +3,16 @@ import { ChannelQueue } from "@buttercup/channel-queue";
 import { Layerr } from "layerr";
 import { Vault } from "./Vault.js";
 import { Credentials } from "../credentials/Credentials.js";
-import { getCredentials, setCredentials } from "../credentials/memory/credentials.js";
-import { getMasterPassword, setMasterPassword } from "../credentials/memory/password.js";
+import {
+    getCredentials,
+    removeCredentials,
+    setCredentials
+} from "../credentials/memory/credentials.js";
+import {
+    getMasterPassword,
+    removeMasterPassword,
+    setMasterPassword
+} from "../credentials/memory/password.js";
 import { getUniqueID } from "../tools/encoding.js";
 import {
     getSourceOfflineArchive,
@@ -557,6 +565,15 @@ export class VaultSource extends EventEmitter {
                 this._vault = null;
                 this._attachmentManager = null;
                 this._status = VaultSource.STATUS_LOCKED;
+                // Drop the unlocked credentials (datasource settings and master
+                // password) from the in-memory store, so they are not kept for
+                // the rest of the session. Credentials passed to unlock() belong
+                // to the caller and are left alone.
+                forgetCredentials((<Credentials>currentCredentials).id);
+                const datasourceCredentials = (<any>currentDatasource)?._credentials;
+                if (Credentials.isCredentials(datasourceCredentials)) {
+                    forgetCredentials(datasourceCredentials.id);
+                }
                 this.emit("locked");
             } catch (err) {
                 this._credentials = currentCredentials;
@@ -967,4 +984,9 @@ export class VaultSource extends EventEmitter {
             this.on("locked", handleChange);
         });
     }
+}
+
+function forgetCredentials(id: string): void {
+    removeCredentials(id);
+    removeMasterPassword(id);
 }

@@ -1,5 +1,16 @@
 # Core library changelog
 
+## v8.0.1 (still-coding fork)
+_2026-12-09_
+
+ * **Security**: locking a vault now drops its unlocked credentials (datasource settings and master password)
+   from core's in-memory store. They used to stay for the rest of the session. Credentials an app passes to
+   `unlock()` are the app's own and are left alone.
+ * **Security** (second re-check, S2): Dropbox request errors no longer carry the request URL, which in
+   `compat` mode includes the access token.
+ * **Fix**: `DropboxClient.getDirectoryContents` follows `has_more` cursors, so folders with more than 2000
+   entries are listed completely.
+
 ## v8.0.0 (still-coding fork)
 _2026-12-09_
 
