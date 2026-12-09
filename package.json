@@ -1,7 +1,7 @@
 {
-  "name": "@still-coding/buttercup",
-  "version": "9.0.0",
-  "description": "A NodeJS password vault (maintained fork with the post-quantum-ready iocane/3 vault format).",
+  "name": "@still-coding/buttercupq",
+  "version": "9.0.1",
+  "description": "ButtercuPQ vault library: a post-quantum hardened, maintained fork of Buttercup core (formats A/B and iocane/3 format C).",
   "type": "module",
   "exports": {
     ".": {
@@ -65,7 +65,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/still-coding/buttercup-core"
+    "url": "git+https://github.com/still-coding/buttercupq-core"
   },
   "keywords": [
     "password",
@@ -73,14 +73,17 @@
     "credentials",
     "login",
     "secure",
-    "buttercup"
+    "buttercup",
+    "buttercupq",
+    "post-quantum",
+    "ml-kem"
   ],
   "author": "Perry Mitchell <perry@perrymitchell.net>",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/still-coding/buttercup-core/issues"
+    "url": "https://github.com/still-coding/buttercupq-core/issues"
   },
-  "homepage": "https://github.com/still-coding/buttercup-core#readme",
+  "homepage": "https://github.com/still-coding/buttercupq-core#readme",
   "publishConfig": {
     "access": "public"
   },
