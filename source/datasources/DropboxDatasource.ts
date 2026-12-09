@@ -1,5 +1,5 @@
 import { TextDatasource } from "./TextDatasource.js";
-import { fireInstantiationHandlers, registerDatasource } from "./register.js";
+import { registerDatasource } from "./register.js";
 import { Credentials } from "../credentials/Credentials.js";
 import { getCredentials } from "../credentials/memory/credentials.js";
 import { getSharedAppEnv } from "../env/appEnv.js";
@@ -49,7 +49,6 @@ export default class DropboxDatasource extends TextDatasource {
         const createClient = getSharedAppEnv().getProperty("net/dropbox/v1/newClient");
         this.client = createClient(token);
         this.type = "dropbox";
-        fireInstantiationHandlers("dropbox", this);
     }
 
     /**

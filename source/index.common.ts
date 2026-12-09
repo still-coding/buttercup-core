@@ -17,10 +17,6 @@ export { AttachmentManager } from "./attachments/AttachmentManager.js";
 
 export { detectFormat, getDefaultFormat, setDefaultFormat } from "./io/formatRouter.js";
 export { VaultFormatA } from "./io/VaultFormatA.js";
-export {
-    getSignature as getFormatASignature,
-    hasValidSignature as hasValidFormatASignature
-} from "./io/formatA/signing.js";
 export { VaultFormatB } from "./io/VaultFormatB.js";
 export { VaultFormatC, FORMAT_C_CONTENT_TYPE } from "./io/VaultFormatC.js";
 export {
@@ -34,16 +30,11 @@ export type {
     FormatCKdfConfirmReason,
     FormatCVaultRecord
 } from "./io/formatC/sessions.js";
-export {
-    getSignature as getFormatBSignature,
-    hasValidSignature as hasValidFormatBSignature
-} from "./io/formatB/signing.js";
 
 export { TextDatasource } from "./datasources/TextDatasource.js";
 export { MemoryDatasource } from "./datasources/MemoryDatasource.js";
 export { FileDatasource } from "./datasources/FileDatasource.js";
 export { default as DropboxDatasource } from "./datasources/DropboxDatasource.js";
-export { default as DatasourceAuthManager } from "./datasources/DatasourceAuthManager.js";
 export { registerDatasource } from "./datasources/register.js";
 export { DropboxClient } from "./net/dropbox.js";
 export type { DropboxClientConfig, DropboxPathInfo } from "./net/dropbox.js";
@@ -58,7 +49,7 @@ export {
     createGroupFacade,
     createVaultFacade
 } from "./facades/vault.js";
-export { isOTPURI, isVaultFacade } from "./facades/detection.js";
+export { isVaultFacade } from "./facades/detection.js";
 export {
     CreateEntryFacadeOptions,
     consumeEntryFacade,
@@ -106,13 +97,8 @@ export {
     refreshDropboxToken
 } from "./tools/dropboxAuth.js";
 export type { DropboxAuthRequest, DropboxTokens } from "./tools/dropboxAuth.js";
-export { EntryURLType, getEntryPath, getEntryURLs } from "./tools/entry.js";
-export {
-    base64ToBytes,
-    bytesToBase64,
-    decodeBase64String,
-    encodeBase64String
-} from "./tools/encoding.js";
+export { EntryURLType, getEntryURLs } from "./tools/entry.js";
+export { base64ToBytes, bytesToBase64 } from "./tools/encoding.js";
 
 export * from "./types.js";
 

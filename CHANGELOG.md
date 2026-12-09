@@ -1,7 +1,15 @@
 # Core library changelog
 
-## v8.0.1 (still-coding fork)
+## v9.0.0 (still-coding fork)
 _2026-12-09_
+
+ * **Breaking**: unused code removed (none of it used by the Buttercup desktop or mobile apps):
+   `DatasourceAuthManager` (Google Drive/WebDAV OAuth leftover); the browser-only `LocalFileDatasource`,
+   `LocalStorageDatasource`, `LocalStorageInterface` and `localFileClient` exports of the web build (and the
+   `url-join` dependency); `isOTPURI`, `getEntryPath`, `encodeBase64String`, `decodeBase64String`;
+   `getFormatASignature`, `hasValidFormatASignature`, `getFormatBSignature`, `hasValidFormatBSignature`
+   (the format readers keep using them internally); `registerDatasourcePostProcessor` and its hooks;
+   internal dead helpers (`tools/vaultSearch`, `tools/buffer`, `tools/hash`, share-prefix helpers).
 
  * **Security**: locking a vault now drops its unlocked credentials (datasource settings and master password)
    from core's in-memory store. They used to stay for the rest of the session. Credentials an app passes to

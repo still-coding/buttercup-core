@@ -1,6 +1,6 @@
 {
   "name": "@still-coding/buttercup",
-  "version": "8.0.1",
+  "version": "9.0.0",
   "description": "A NodeJS password vault (maintained fork with the post-quantum-ready iocane/3 vault format).",
   "type": "module",
   "exports": {
@@ -93,8 +93,7 @@
     "fuse.js": "^6.6.2",
     "iocane": "npm:@still-coding/iocane@^6.0.0",
     "layerr": "^2.0.1",
-    "pako": "^2.2.0",
-    "url-join": "^5.0.0"
+    "pako": "^2.2.0"
   },
   "devDependencies": {
     "@babel/cli": "^7.23.4",

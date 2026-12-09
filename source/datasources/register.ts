@@ -5,7 +5,6 @@ import { TextDatasource } from "./TextDatasource.js";
 
 const __datasources = {};
 const __datasourceFlags = {};
-const __postHandlers = [];
 
 /**
  * Convert a Credentials instance to a Datasource
@@ -32,23 +31,6 @@ export function credentialsToDatasource(credentials: Credentials): TextDatasourc
         throw new Error(`No datasource found for type: ${type}`);
     }
     return new DSClass(prepareDatasourceCredentials(credentials));
-}
-
-/**
- * Execute all datasource postprocessors
- * @param type The type of datasource
- * @param datasource The datasource instance
- * @private
- */
-export function fireInstantiationHandlers(type: string, datasource: TextDatasource) {
-    __postHandlers.forEach((handler) => {
-        try {
-            handler(type, datasource);
-        } catch (err) {
-            console.error("Failed executing a datasource instantiation handler for a datasource");
-            console.error(err);
-        }
-    });
 }
 
 /**
@@ -90,28 +72,4 @@ export function registerDatasource(datasourceType: string, DSClass: any, flags =
     }
     __datasources[datasourceType] = DSClass;
     __datasourceFlags[datasourceType] = flags;
-}
-
-interface DatasourcePostProcessorHandler {
-    remove: () => void;
-}
-
-/**
- * Register a post-processor for a datasource being instantiated
- * @param {Function} callback The callback to execute with the instantiated datasource
- * @returns The result of the registration
- * @private
- */
-export function registerDatasourcePostProcessor(
-    callback: Function
-): DatasourcePostProcessorHandler {
-    __postHandlers.push(callback);
-    return {
-        remove: () => {
-            const ind = __postHandlers.indexOf(callback);
-            if (ind >= 0) {
-                __postHandlers.splice(ind, 1);
-            }
-        }
-    };
 }
