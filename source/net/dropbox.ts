@@ -2,6 +2,9 @@ import { Layerr } from "layerr";
 
 const DELETE_URL = "https://api.dropboxapi.com/2/files/delete_v2";
 const DIRECTORY_CONTENTS_URL = "https://api.dropboxapi.com/2/files/list_folder";
+const DIRECTORY_CONTENTS_CONTINUE_URL = "https://api.dropboxapi.com/2/files/list_folder/continue";
+// Safety stop for a server that keeps answering has_more
+const DIRECTORY_MAX_PAGES = 100;
 const DIRECTORY_CREATE_URL = "https://api.dropboxapi.com/2/files/create_folder_v2";
 const DOWNLOAD_URL = "https://content.dropboxapi.com/2/files/download";
 const METADATA_URL = "https://api.dropboxapi.com/2/files/get_metadata";
@@ -107,10 +110,10 @@ async function request(config: RequestConfig): Promise<any> {
     if (!response.ok) {
         throw new Layerr(
             {
+                // No URL: in compat mode its query carries the access token
                 info: {
                     status: response.status,
-                    statusText: response.statusText,
-                    url: response.url
+                    statusText: response.statusText
                 }
             },
             `Request failed: ${response.status} ${response.statusText}`
@@ -158,22 +161,34 @@ export class DropboxClient {
     async getDirectoryContents(dirPath: string): Promise<Array<DropboxPathInfo>> {
         const { compat = false } = this._config;
         const path = dirPath === "/" ? "" : dirPath;
-        const response = await request({
-            method: "POST",
-            url: DIRECTORY_CONTENTS_URL,
-            headers: getJSONHeaders(this.__token, this._config),
-            query: compat ? getCompatQuery(this.__token) : {},
-            body: JSON.stringify({
-                path,
-                recursive: false,
-                limit: 2000,
-                include_media_info: false,
-                include_deleted: false,
-                include_has_explicit_shared_members: false,
-                include_mounted_folders: true
-            })
+        const post = async (url: string, body: Record<string, any>) => {
+            const response = await request({
+                method: "POST",
+                url,
+                headers: getJSONHeaders(this.__token, this._config),
+                query: compat ? getCompatQuery(this.__token) : {},
+                body: JSON.stringify(body)
+            });
+            return response.json();
+        };
+        let page = await post(DIRECTORY_CONTENTS_URL, {
+            path,
+            recursive: false,
+            limit: 2000,
+            include_media_info: false,
+            include_deleted: false,
+            include_has_explicit_shared_members: false,
+            include_mounted_folders: true
         });
-        const { entries } = await response.json();
+        const entries: Array<DropboxItemResult> = [...page.entries];
+        // Dropbox returns at most `limit` entries per call; fetch the rest
+        for (let pages = 1; page.has_more && page.cursor; pages += 1) {
+            if (pages >= DIRECTORY_MAX_PAGES) {
+                throw new Error("Dropbox folder listing did not finish");
+            }
+            page = await post(DIRECTORY_CONTENTS_CONTINUE_URL, { cursor: page.cursor });
+            entries.push(...page.entries);
+        }
         return entries.map(convertDropboxPathInfo);
     }
 

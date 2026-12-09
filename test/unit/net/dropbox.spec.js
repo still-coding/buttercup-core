@@ -175,6 +175,45 @@ describe("net/DropboxClient", function () {
         });
     });
 
+    it("follows has_more cursors for large folders", async function () {
+        const calls = [];
+        const item = (n) => ({
+            ".tag": "file",
+            "id": `id:${n}`,
+            "name": `${n}.bcup`,
+            "path_display": `/${n}.bcup`
+        });
+        const pages = [
+            { entries: [item(1), item(2)], has_more: true, cursor: "c1" },
+            { entries: [item(3)], has_more: true, cursor: "c2" },
+            { entries: [item(4)], has_more: false, cursor: "c3" }
+        ];
+        globalThis.fetch = async (url, init) => {
+            calls.push({ url, init });
+            const json = pages[calls.length - 1];
+            return { ok: true, status: 200, statusText: "OK", url, json: async () => json };
+        };
+        const client = new DropboxClient("token");
+        const result = await client.getDirectoryContents("/");
+        expect(result.map((r) => r.name)).to.deep.equal(["1.bcup", "2.bcup", "3.bcup", "4.bcup"]);
+        expect(calls.map((c) => c.url)).to.deep.equal([
+            "https://api.dropboxapi.com/2/files/list_folder",
+            "https://api.dropboxapi.com/2/files/list_folder/continue",
+            "https://api.dropboxapi.com/2/files/list_folder/continue"
+        ]);
+        expect(JSON.parse(calls[2].init.body)).to.deep.equal({ cursor: "c2" });
+    });
+
+    it("keeps the request URL (and a compat-mode token) out of errors", async function () {
+        mockFetch({ status: 401, statusText: "Unauthorized" });
+        const client = new DropboxClient("secret-token", { compat: true });
+        const err = await client.getFileContents("/vault.bcup").catch((e) => e);
+        expect(err).to.be.an("error");
+        expect(
+            JSON.stringify({ message: err.message, info: err._info ?? null, stack: err.stack })
+        ).to.not.include("secret-token");
+    });
+
     it("uses compatibility query parameters for downloads", async function () {
         const calls = mockFetch({ text: "contents" });
         const client = new DropboxClient("token", {

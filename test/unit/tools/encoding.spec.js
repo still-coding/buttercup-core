@@ -1,10 +1,6 @@
 import { expect } from "chai";
-import {
-    base64ToBytes,
-    bytesToBase64,
-    decodeBase64String,
-    encodeBase64String
-} from "../../../dist/node/index.js";
+import { base64ToBytes, bytesToBase64 } from "../../../dist/node/index.js";
+import { decodeStringValue, encodeStringValue } from "../../../dist/node/tools/encoding.js";
 
 const BASE64 = "VGVzdDogdGV4dCE=";
 const RAW = "Test: text!";
@@ -39,15 +35,10 @@ describe("tools/encoding", function () {
         });
     });
 
-    describe("decodeBase64String", function () {
-        it("decodes base64", function () {
-            expect(decodeBase64String(BASE64)).to.equal(RAW);
-        });
-    });
-
-    describe("encodeBase64String", function () {
-        it("encodes base64", function () {
-            expect(encodeBase64String(RAW)).to.equal(BASE64);
+    describe("encodeStringValue / decodeStringValue", function () {
+        it("encodes text as prefixed base64 and back", function () {
+            expect(encodeStringValue(RAW)).to.equal(`utf8+base64:${BASE64}`);
+            expect(decodeStringValue(`utf8+base64:${BASE64}`)).to.equal(RAW);
         });
     });
 });

@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { TextDatasource } from "./TextDatasource.js";
-import { fireInstantiationHandlers, registerDatasource } from "./register.js";
+import { registerDatasource } from "./register.js";
 import { Credentials } from "../credentials/Credentials.js";
 import { getCredentials } from "../credentials/memory/credentials.js";
 import { ATTACHMENT_EXT } from "../tools/attachments.js";
@@ -47,7 +47,6 @@ export class FileDatasource extends TextDatasource {
         this.unlink = fs.unlink;
         this.writeFile = fs.writeFile;
         this.type = "file";
-        fireInstantiationHandlers("file", this);
     }
 
     get baseDir(): string {

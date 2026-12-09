@@ -25,16 +25,6 @@ export function bytesToBase64(uint8Arr: Uint8Array): string {
 }
 
 /**
- * Decode a base64 string
- * @param b64 The base64 string
- * @returns The decoded string
- */
-export function decodeBase64String(b64: string): string {
-    const decode = getSharedAppEnv().getProperty("encoding/v1/base64ToText");
-    return decode(b64);
-}
-
-/**
  * Decode an encoded property value
  * @param value The encoded value
  * @returns The decoded value
@@ -46,16 +36,6 @@ export function decodeStringValue(value: string): string {
     const newValue = value.substr(ENCODED_STRING_PREFIX.length);
     const decode = getSharedAppEnv().getProperty("encoding/v1/base64ToText");
     return decode(newValue);
-}
-
-/**
- * Encode a base64 string
- * @param text The raw text to encode
- * @returns A base64 encoded string
- */
-export function encodeBase64String(text: string): string {
-    const encode = getSharedAppEnv().getProperty("encoding/v1/textToBase64");
-    return encode(text);
 }
 
 /**

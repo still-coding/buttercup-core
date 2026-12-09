@@ -1,5 +1,24 @@
 # Core library changelog
 
+## v9.0.0 (still-coding fork)
+_2026-12-09_
+
+ * **Breaking**: unused code removed (none of it used by the Buttercup desktop or mobile apps):
+   `DatasourceAuthManager` (Google Drive/WebDAV OAuth leftover); the browser-only `LocalFileDatasource`,
+   `LocalStorageDatasource`, `LocalStorageInterface` and `localFileClient` exports of the web build (and the
+   `url-join` dependency); `isOTPURI`, `getEntryPath`, `encodeBase64String`, `decodeBase64String`;
+   `getFormatASignature`, `hasValidFormatASignature`, `getFormatBSignature`, `hasValidFormatBSignature`
+   (the format readers keep using them internally); `registerDatasourcePostProcessor` and its hooks;
+   internal dead helpers (`tools/vaultSearch`, `tools/buffer`, `tools/hash`, share-prefix helpers).
+
+ * **Security**: locking a vault now drops its unlocked credentials (datasource settings and master password)
+   from core's in-memory store. They used to stay for the rest of the session. Credentials an app passes to
+   `unlock()` are the app's own and are left alone.
+ * **Security** (second re-check, S2): Dropbox request errors no longer carry the request URL, which in
+   `compat` mode includes the access token.
+ * **Fix**: `DropboxClient.getDirectoryContents` follows `has_more` cursors, so folders with more than 2000
+   entries are listed completely.
+
 ## v8.0.0 (still-coding fork)
 _2026-12-09_
 

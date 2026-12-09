@@ -4,7 +4,7 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Credentials } from "../credentials/Credentials.js";
 import { credentialsAllowsPurpose, getCredentials } from "../credentials/memory/credentials.js";
 import { detectFormat, getFormatForID } from "../io/formatRouter.js";
-import { fireInstantiationHandlers, registerDatasource } from "./register.js";
+import { registerDatasource } from "./register.js";
 import {
     AttachmentDetails,
     BufferLike,
@@ -45,7 +45,6 @@ export class TextDatasource extends EventEmitter {
             this._content = content;
         } catch (err) {}
         this.type = "text";
-        fireInstantiationHandlers("text", this);
     }
 
     /**

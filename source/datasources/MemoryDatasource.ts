@@ -1,5 +1,5 @@
 import { TextDatasource } from "./TextDatasource.js";
-import { fireInstantiationHandlers, registerDatasource } from "./register.js";
+import { registerDatasource } from "./register.js";
 import { Credentials } from "../credentials/Credentials.js";
 import { getCredentials } from "../credentials/memory/credentials.js";
 import {
@@ -40,7 +40,6 @@ export class MemoryDatasource extends TextDatasource {
         const globalRef = globalThis as Record<string, any>;
         this._store = globalRef[property] = globalRef[property] || {};
         this.type = TYPE;
-        fireInstantiationHandlers(TYPE, this);
     }
 
     /**
