@@ -1,5 +1,13 @@
 # Core library changelog
 
+## v9.0.1 (ButtercuPQ)
+_2026-12-09_
+
+ * **Renamed**: the fork is now **ButtercuPQ**, and this package is published as `@still-coding/buttercupq`
+   (previously `@still-coding/buttercup`, now deprecated). The code is the same as v9.0.0. Install it under
+   the usual alias: `npm install buttercup@npm:@still-coding/buttercupq`.
+ * Vault formats, signatures and storage keys are unchanged: original Buttercup vaults open as before.
+
 ## v9.0.0 (still-coding fork)
 _2026-12-09_
 
