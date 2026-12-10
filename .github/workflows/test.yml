@@ -2,6 +2,10 @@ name: Tests
 
 on: push
 
+# Tests only read the code (CodeQL: missing-workflow-permissions)
+permissions:
+  contents: read
+
 jobs:
   specs:
     runs-on: ubuntu-latest
