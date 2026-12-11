@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": {
+      "react-native": "./dist/web/index.js",
       "browser": "./dist/web/index.js",
       "default": "./dist/node/index.js"
     },
