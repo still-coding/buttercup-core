@@ -1,5 +1,13 @@
 # Core library changelog
 
+## v9.0.2 (ButtercuPQ)
+_2026-12-11_
+
+ * **Fixed**: React Native's bundler (Metro, React Native 0.79 and later) picked the Node build: the package
+   exports now offer the web build under the `react-native` condition.
+ * Tests: the in-browser tests run on a small Puppeteer runner instead of karma (unmaintained); its local
+   server only answers requests for its own address. Nothing in the published package changed for this.
+
 ## v9.0.1 (ButtercuPQ)
 _2026-12-09_
 

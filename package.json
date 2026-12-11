@@ -1,6 +1,6 @@
 {
   "name": "@still-coding/buttercupq",
-  "version": "9.0.1",
+  "version": "9.0.2",
   "description": "ButtercuPQ vault library: a post-quantum hardened, maintained fork of Buttercup core (formats A/B and iocane/3 format C).",
   "type": "module",
   "exports": {
